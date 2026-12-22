@@ -13,8 +13,8 @@ constexpr const char* kTokenEndpoint = "https://accounts.spotify.com/api/token";
 constexpr const char* kCurrentlyPlayingEndpoint =
     "https://api.spotify.com/v1/me/player/currently-playing";
 
-constexpr uint16_t kHttpTimeoutMs = 6000;
-constexpr uint16_t kConnectTimeoutMs = 5000;
+constexpr uint16_t kHttpTimeoutMs = 10000;
+constexpr uint16_t kConnectTimeoutMs = 8000;
 constexpr uint32_t kTokenExpirySafetyMarginSec = 60;
 constexpr uint32_t kDefaultRetryAfterSec = 10;
 constexpr uint32_t kMaxRetryAfterSec = 300;

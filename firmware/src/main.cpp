@@ -24,8 +24,10 @@ constexpr uint32_t kWifiReconnectIntervalMs = 10000;
 constexpr uint32_t kWorkerStackBytes = 12288;
 constexpr uint32_t kGitHubPollIntervalMs = 5 * 60 * 1000;
 constexpr uint32_t kGitHubRetryIntervalMs = 60 * 1000;
+constexpr uint32_t kGitHubInitialRetryIntervalMs = 10 * 1000;
 constexpr uint32_t kWeatherPollIntervalMs = 10 * 60 * 1000;
 constexpr uint32_t kWeatherRetryIntervalMs = 60 * 1000;
+constexpr uint32_t kWeatherInitialRetryIntervalMs = 10 * 1000;
 constexpr double kSaoPauloLat = -23.5505;
 constexpr double kSaoPauloLon = -46.6333;
 constexpr long kGmtOffsetSec = -3L * 3600L;  // BRT (UTC-3)
@@ -247,6 +249,8 @@ void networkWorkerTask(void* /*param*/) {
         configTime(kGmtOffsetSec, 0, "pool.ntp.org", "time.google.com");
         ntpStarted = true;
       }
+      // Aguarda DNS/rota estabilizarem antes do primeiro handshake TLS.
+      vTaskDelay(pdMS_TO_TICKS(500));
     }
 
     if (!hasPolledSpotify || (nowMs - lastSpotifyPollMs >= kSpotifyPollIntervalMs)) {
@@ -297,14 +301,16 @@ void networkWorkerTask(void* /*param*/) {
       const uint32_t attemptStartMs = millis();
       githubSnapshot.status = github.fetchProfile(githubSnapshot.profile);
       lastGitHubAttemptMs = millis();
-      githubIntervalMs = kGitHubRetryIntervalMs;
+      githubIntervalMs = githubSnapshot.hasProfile
+                             ? kGitHubRetryIntervalMs
+                             : kGitHubInitialRetryIntervalMs;
       if (githubSnapshot.status == GitHubStatus::Ok) {
         githubSnapshot.hasProfile = true;
         githubIntervalMs = kGitHubPollIntervalMs;
       } else if (githubSnapshot.status == GitHubStatus::RateLimited) {
         githubIntervalMs = github.retryIntervalMs();
       } else if (githubSnapshot.status == GitHubStatus::Loading) {
-        githubIntervalMs = 5000;
+        githubIntervalMs = 2000;
       }
       Serial.printf("[GitHub] Status: %s (%lu ms) | proxima tentativa em %lu s\n",
                     githubStatusToString(githubSnapshot.status),
@@ -324,7 +330,9 @@ void networkWorkerTask(void* /*param*/) {
         weatherSnapshot.hasData = true;
         weatherIntervalMs = kWeatherPollIntervalMs;
       } else {
-        weatherIntervalMs = kWeatherRetryIntervalMs;
+        weatherIntervalMs = weatherSnapshot.hasData
+                                ? kWeatherRetryIntervalMs
+                                : kWeatherInitialRetryIntervalMs;
       }
       Serial.printf(
           "[Weather] Status: %s (%lu ms) | proxima tentativa em %lu s\n",
@@ -358,6 +366,7 @@ void setup() {
   }
 
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 

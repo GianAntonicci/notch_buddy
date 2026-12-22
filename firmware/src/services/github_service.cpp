@@ -214,6 +214,7 @@ GitHubStatus GitHubService::fetchProfile(GitHubProfile& profile) {
   strftime(timestamp, sizeof(timestamp), "%Y-%m-%dT%H:%M:%SZ", &utc);
 
   const String author = String("author%3A") + updated.login;
+  vTaskDelay(pdMS_TO_TICKS(100));
   const String commitsQuery = String("/search/commits?per_page=1&q=") +
                               author + "+author-date%3A%3E" + timestamp;
   status = getCount(commitsQuery, _token, _retryIntervalMs,
@@ -221,6 +222,7 @@ GitHubStatus GitHubService::fetchProfile(GitHubProfile& profile) {
   if (status != GitHubStatus::Ok) {
     return status;
   }
+  vTaskDelay(pdMS_TO_TICKS(100));
   const String pullRequestsQuery = String("/search/issues?per_page=1&q=") +
                                    author + "+is%3Apr+is%3Aopen";
   status = getCount(pullRequestsQuery, _token, _retryIntervalMs,
