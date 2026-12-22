@@ -37,11 +37,12 @@ GitHubStatus getJson(const String& path, const char* token,
   HTTPClient http;
   // HTTP/1.0 lets ArduinoJson read the body directly without chunk framing.
   http.useHTTP10(true);
-  http.setConnectTimeout(4000);
-  http.setTimeout(4000);
+  http.setConnectTimeout(5000);
+  http.setTimeout(6000);
   if (!http.begin(client, String(kApiHost) + path)) {
     Serial.printf("[GitHub] http.begin() falhou para %s (%lu ms)\n",
                   path.c_str(), static_cast<unsigned long>(millis() - startMs));
+    client.stop();
     return GitHubStatus::RequestFailed;
   }
 
@@ -50,6 +51,7 @@ GitHubStatus getJson(const String& path, const char* token,
   http.collectHeaders(headers, 3);
   http.setUserAgent("ESP32-Buddy");
   http.addHeader("Accept", "application/vnd.github+json");
+  http.addHeader("Accept-Encoding", "identity");
   http.addHeader("X-GitHub-Api-Version", "2022-11-28");
   if (*token) {
     http.addHeader("Authorization", String("Bearer ") + token);
@@ -57,6 +59,7 @@ GitHubStatus getJson(const String& path, const char* token,
 
   const int code = http.GET();
   const uint32_t elapsedMs = millis() - startMs;
+  GitHubStatus result = GitHubStatus::RequestFailed;
 
   if (code == HTTP_CODE_OK) {
     const DeserializationError err = deserializeJson(
@@ -65,14 +68,13 @@ GitHubStatus getJson(const String& path, const char* token,
     if (err) {
       Serial.printf("[GitHub] HTTP 200 mas erro no JSON (%s) em %lu ms\n",
                     err.c_str(), static_cast<unsigned long>(totalMs));
-      return GitHubStatus::RequestFailed;
+      result = GitHubStatus::RequestFailed;
+    } else {
+      Serial.printf("[GitHub] HTTP 200 OK em %lu ms\n",
+                    static_cast<unsigned long>(totalMs));
+      result = GitHubStatus::Ok;
     }
-    Serial.printf("[GitHub] HTTP 200 OK em %lu ms\n",
-                  static_cast<unsigned long>(totalMs));
-    return GitHubStatus::Ok;
-  }
-
-  if (code < 0) {
+  } else if (code < 0) {
     char tlsErr[128] = {};
     const int tlsCode = client.lastError(tlsErr, sizeof(tlsErr));
     Serial.printf(
@@ -80,34 +82,38 @@ GitHubStatus getJson(const String& path, const char* token,
         code, HTTPClient::errorToString(code).c_str(),
         static_cast<unsigned long>(elapsedMs), tlsCode,
         tlsErr[0] ? tlsErr : "nenhum");
-    return GitHubStatus::RequestFailed;
-  }
+    result = GitHubStatus::RequestFailed;
+  } else {
+    Serial.printf(
+        "[GitHub] HTTP %d em %lu ms | RateLimit-Remaining=%s | Retry-After=%s\n",
+        code, static_cast<unsigned long>(elapsedMs),
+        http.hasHeader("X-RateLimit-Remaining")
+            ? http.header("X-RateLimit-Remaining").c_str()
+            : "-",
+        http.hasHeader("Retry-After") ? http.header("Retry-After").c_str() : "-");
 
-  Serial.printf(
-      "[GitHub] HTTP %d em %lu ms | RateLimit-Remaining=%s | Retry-After=%s\n",
-      code, static_cast<unsigned long>(elapsedMs),
-      http.hasHeader("X-RateLimit-Remaining")
-          ? http.header("X-RateLimit-Remaining").c_str()
-          : "-",
-      http.hasHeader("Retry-After") ? http.header("Retry-After").c_str() : "-");
-
-  if (code == 429 || (code == HTTP_CODE_FORBIDDEN &&
-                     (http.hasHeader("Retry-After") ||
-                      http.header("X-RateLimit-Remaining") == "0"))) {
-    long seconds = http.header("Retry-After").toInt();
-    if (http.header("X-RateLimit-Remaining") == "0") {
-      const long reset = http.header("X-RateLimit-Reset").toInt();
-      const long untilReset = reset - static_cast<long>(time(nullptr));
-      seconds = max(seconds, untilReset + 1);
+    if (code == 429 || (code == HTTP_CODE_FORBIDDEN &&
+                        (http.hasHeader("Retry-After") ||
+                         http.header("X-RateLimit-Remaining") == "0"))) {
+      long seconds = http.header("Retry-After").toInt();
+      if (http.header("X-RateLimit-Remaining") == "0") {
+        const long reset = http.header("X-RateLimit-Reset").toInt();
+        const long untilReset = reset - static_cast<long>(time(nullptr));
+        seconds = max(seconds, untilReset + 1);
+      }
+      retryMs = static_cast<uint32_t>(constrain(seconds, 60L, 86400L)) * 1000;
+      result = GitHubStatus::RateLimited;
+    } else if (code == HTTP_CODE_UNAUTHORIZED || code == HTTP_CODE_FORBIDDEN) {
+      result = GitHubStatus::AuthFailed;
+    } else {
+      result = code == HTTP_CODE_NOT_FOUND ? GitHubStatus::ProfileNotFound
+                                           : GitHubStatus::RequestFailed;
     }
-    retryMs = static_cast<uint32_t>(constrain(seconds, 60L, 86400L)) * 1000;
-    return GitHubStatus::RateLimited;
   }
-  if (code == HTTP_CODE_UNAUTHORIZED || code == HTTP_CODE_FORBIDDEN) {
-    return GitHubStatus::AuthFailed;
-  }
-  return code == HTTP_CODE_NOT_FOUND ? GitHubStatus::ProfileNotFound
-                                     : GitHubStatus::RequestFailed;
+
+  http.end();
+  client.stop();
+  return result;
 }
 
 GitHubStatus getCount(const String& query, const char* token,

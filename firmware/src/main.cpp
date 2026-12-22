@@ -43,46 +43,6 @@ struct SharedSpotifyState {
 SemaphoreHandle_t stateMutex = nullptr;
 SharedSpotifyState sharedState;
 
-void githubWorkerTask(void* /*param*/) {
-  GitHubSnapshot snapshot;
-  uint32_t lastAttemptMs = 0;
-  uint32_t intervalMs = 0;
-  bool clockStarted = false;
-  for (;;) {
-    const uint32_t now = millis();
-    if (WiFi.status() != WL_CONNECTED) {
-      if (snapshot.status != GitHubStatus::Offline) {
-        snapshot.status = GitHubStatus::Offline;
-        xQueueOverwrite(githubUpdates, &snapshot);
-      }
-    } else if (now - lastAttemptMs >= intervalMs) {
-      if (!clockStarted) {
-        Serial.println("[GitHub] Iniciando sincronizacao NTP...");
-        configTime(0, 0, "pool.ntp.org", "time.google.com");
-        clockStarted = true;
-      }
-      const uint32_t attemptStartMs = millis();
-      snapshot.status = github.fetchProfile(snapshot.profile);
-      lastAttemptMs = millis();
-      intervalMs = kGitHubRetryIntervalMs;
-      if (snapshot.status == GitHubStatus::Ok) {
-        snapshot.hasProfile = true;
-        intervalMs = kGitHubPollIntervalMs;
-      } else if (snapshot.status == GitHubStatus::RateLimited) {
-        intervalMs = github.retryIntervalMs();
-      } else if (snapshot.status == GitHubStatus::Loading) {
-        intervalMs = 5000;
-      }
-      Serial.printf("[GitHub] Status: %s (%lu ms) | proxima tentativa em %lu s\n",
-                    githubStatusToString(snapshot.status),
-                    static_cast<unsigned long>(lastAttemptMs - attemptStartMs),
-                    static_cast<unsigned long>(intervalMs / 1000UL));
-      xQueueOverwrite(githubUpdates, &snapshot);
-    }
-    vTaskDelay(pdMS_TO_TICKS(500));
-  }
-}
-
 String formatTimeMs(uint32_t timeMs) {
   const uint32_t totalSeconds = timeMs / 1000UL;
   const uint32_t minutes = totalSeconds / 60UL;
@@ -197,13 +157,20 @@ void publishTrackState(SpotifyStatus status,
   }
 }
 
-void spotifyWorkerTask(void* /*param*/) {
+void networkWorkerTask(void* /*param*/) {
   bool wifiWasConnected = false;
-  bool hasPolledOnce = false;
-  uint32_t lastPollMs = 0;
+  bool hasPolledSpotify = false;
+  uint32_t lastSpotifyPollMs = 0;
   uint32_t lastWifiLogMs = millis();
   uint32_t lastWifiReconnectMs = lastWifiLogMs;
   String lastLoadedCoverUrl;
+
+  const bool githubEnabled = (githubUpdates != nullptr);
+  GitHubSnapshot githubSnapshot;
+  bool hasPolledGitHub = false;
+  uint32_t lastGitHubAttemptMs = 0;
+  uint32_t githubIntervalMs = 0;
+  bool ntpStarted = false;
 
   for (;;) {
     const uint32_t nowMs = millis();
@@ -212,15 +179,23 @@ void spotifyWorkerTask(void* /*param*/) {
     if (!isConnected) {
       if (wifiWasConnected) {
         wifiWasConnected = false;
-        hasPolledOnce = false;
+        hasPolledSpotify = false;
         lastLoadedCoverUrl = "";
         Serial.println("[Wi-Fi] Conexao perdida. Tentando reconectar...");
         SpotifyTrack emptyTrack;
         publishTrackState(SpotifyStatus::WifiDisconnected, emptyTrack, 0, true,
                           nullptr, 0);
+        if (githubEnabled && githubSnapshot.status != GitHubStatus::Offline) {
+          githubSnapshot.status = GitHubStatus::Offline;
+          xQueueOverwrite(githubUpdates, &githubSnapshot);
+        }
         lastWifiReconnectMs = nowMs;
         WiFi.reconnect();
       } else {
+        if (githubEnabled && githubSnapshot.status != GitHubStatus::Offline) {
+          githubSnapshot.status = GitHubStatus::Offline;
+          xQueueOverwrite(githubUpdates, &githubSnapshot);
+        }
         if (nowMs - lastWifiLogMs >= kWifiLogIntervalMs) {
           lastWifiLogMs = nowMs;
           Serial.println("[Wi-Fi] Conectando...");
@@ -241,11 +216,16 @@ void spotifyWorkerTask(void* /*param*/) {
       Serial.printf("[Wi-Fi] Conectado! IP: %s | RSSI: %d dBm\n",
                     WiFi.localIP().toString().c_str(),
                     WiFi.RSSI());
+      if (githubEnabled && !ntpStarted) {
+        Serial.println("[GitHub] Iniciando sincronizacao NTP...");
+        configTime(0, 0, "pool.ntp.org", "time.google.com");
+        ntpStarted = true;
+      }
     }
 
-    if (!hasPolledOnce || (nowMs - lastPollMs >= kSpotifyPollIntervalMs)) {
-      hasPolledOnce = true;
-      lastPollMs = nowMs;
+    if (!hasPolledSpotify || (nowMs - lastSpotifyPollMs >= kSpotifyPollIntervalMs)) {
+      hasPolledSpotify = true;
+      lastSpotifyPollMs = nowMs;
 
       SpotifyTrack track;
       const SpotifyStatus status = spotify.fetchCurrentlyPlaying(track);
@@ -285,6 +265,28 @@ void spotifyWorkerTask(void* /*param*/) {
                         coverJpegSize);
     }
 
+    if (githubEnabled &&
+        (!hasPolledGitHub || (millis() - lastGitHubAttemptMs >= githubIntervalMs))) {
+      hasPolledGitHub = true;
+      const uint32_t attemptStartMs = millis();
+      githubSnapshot.status = github.fetchProfile(githubSnapshot.profile);
+      lastGitHubAttemptMs = millis();
+      githubIntervalMs = kGitHubRetryIntervalMs;
+      if (githubSnapshot.status == GitHubStatus::Ok) {
+        githubSnapshot.hasProfile = true;
+        githubIntervalMs = kGitHubPollIntervalMs;
+      } else if (githubSnapshot.status == GitHubStatus::RateLimited) {
+        githubIntervalMs = github.retryIntervalMs();
+      } else if (githubSnapshot.status == GitHubStatus::Loading) {
+        githubIntervalMs = 5000;
+      }
+      Serial.printf("[GitHub] Status: %s (%lu ms) | proxima tentativa em %lu s\n",
+                    githubStatusToString(githubSnapshot.status),
+                    static_cast<unsigned long>(lastGitHubAttemptMs - attemptStartMs),
+                    static_cast<unsigned long>(githubIntervalMs / 1000UL));
+      xQueueOverwrite(githubUpdates, &githubSnapshot);
+    }
+
     vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
@@ -313,24 +315,18 @@ void setup() {
   spotify.begin(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET,
                 SPOTIFY_REFRESH_TOKEN);
 
-  stateMutex = xSemaphoreCreateMutex();
-  xTaskCreatePinnedToCore(spotifyWorkerTask, "spotify_worker",
-                          kWorkerStackBytes, nullptr, 1, nullptr, 0);
-
   if (!github.isConfigured()) {
     githubScreen.update({GitHubStatus::NotConfigured});
   } else {
     githubUpdates = xQueueCreate(1, sizeof(GitHubSnapshot));
-    if (githubUpdates == nullptr ||
-        xTaskCreatePinnedToCore(githubWorkerTask, "github_worker",
-                                kWorkerStackBytes, nullptr, 1, nullptr, 0) != pdPASS) {
-      if (githubUpdates != nullptr) {
-        vQueueDelete(githubUpdates);
-        githubUpdates = nullptr;
-      }
+    if (githubUpdates == nullptr) {
       githubScreen.update({GitHubStatus::RequestFailed});
     }
   }
+
+  stateMutex = xSemaphoreCreateMutex();
+  xTaskCreatePinnedToCore(networkWorkerTask, "network_worker",
+                          kWorkerStackBytes, nullptr, 1, nullptr, 0);
 }
 
 void loop() {
