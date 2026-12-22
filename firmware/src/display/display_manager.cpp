@@ -1,5 +1,6 @@
 #include "display/display_manager.h"
 
+#include <Wire.h>
 #include <esp_heap_caps.h>
 #include <stdlib.h>
 
@@ -87,7 +88,18 @@ bool DisplayManager::begin() {
   lv_obj_set_style_bg_color(_tileview, lv_color_hex(0x000000), LV_PART_MAIN);
   lv_obj_set_style_bg_opa(_tileview, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_border_width(_tileview, 0, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(_tileview, 0, LV_PART_MAIN);
   lv_obj_set_scrollbar_mode(_tileview, LV_SCROLLBAR_MODE_OFF);
+
+  if (Wire.begin(display_config::kPinTouchSda, display_config::kPinTouchScl,
+                 400000)) {
+    Wire.setTimeOut(5);
+    if (lv_indev_t* touch = lv_indev_create()) {
+      lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
+      lv_indev_set_display(touch, _disp);
+      lv_indev_set_read_cb(touch, lvglTouchCb);
+    }
+  }
 
   return true;
 }
@@ -124,6 +136,33 @@ void DisplayManager::setActiveTile(lv_obj_t* tile, bool animate) {
 
 uint32_t DisplayManager::lvglTickCb() {
   return millis();
+}
+
+void DisplayManager::lvglTouchCb(lv_indev_t* /*input*/, lv_indev_data_t* data) {
+  constexpr uint8_t kFirstTouchRegister = 0x02;
+  constexpr uint8_t kTouchBytes = 5;
+
+  data->state = LV_INDEV_STATE_RELEASED;
+  Wire.beginTransmission(display_config::kTouchAddress);
+  Wire.write(kFirstTouchRegister);
+  if (Wire.endTransmission(false) != 0 ||
+      Wire.requestFrom(display_config::kTouchAddress, kTouchBytes) != kTouchBytes) {
+    return;
+  }
+
+  const int points = Wire.read() & 0x0F;
+  const int xHigh = Wire.read();
+  const int xLow = Wire.read();
+  const int yHigh = Wire.read();
+  const int yLow = Wire.read();
+  const int x = ((xHigh & 0x0F) << 8) | xLow;
+  const int y = ((yHigh & 0x0F) << 8) | yLow;
+  // LVGL maps the physical coordinates to the configured landscape rotation.
+  if (points == 1 && (xHigh >> 6) != 1 &&
+      x < display_config::kPhysicalWidth && y < display_config::kPhysicalHeight) {
+    data->point = {x, y};
+    data->state = LV_INDEV_STATE_PRESSED;
+  }
 }
 
 void DisplayManager::lvglFlushCb(lv_display_t* disp,
