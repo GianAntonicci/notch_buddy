@@ -11,6 +11,13 @@ class DisplayManager {
   void loop();
   void setBrightness(uint8_t brightness);
 
+  lv_obj_t* addFaceTile(uint8_t colIndex);
+  void setActiveFaceTile(lv_obj_t* tile, bool animate = false);
+  lv_obj_t* getActiveFaceTile() const;
+  bool isFacesRowActive() const;
+  void showFacesRow(bool animate = false);
+  void showAppsRow(bool animate = false);
+
   lv_obj_t* addHorizontalTile(uint8_t colIndex);
   void setActiveTile(lv_obj_t* tile, bool animate = false);
   lv_display_t* getDisplay() const { return _disp; }
@@ -26,6 +33,10 @@ class DisplayManager {
   Arduino_DataBus* _bus = nullptr;
   Arduino_CO5300* _gfx = nullptr;
   lv_display_t* _disp = nullptr;
+  lv_obj_t* _rootTileview = nullptr;
+  lv_obj_t* _facesRowTile = nullptr;
+  lv_obj_t* _appsRowTile = nullptr;
+  lv_obj_t* _facesTileview = nullptr;
   lv_obj_t* _tileview = nullptr;
   uint8_t* _drawBuf = nullptr;
   uint8_t* _rotBuf = nullptr;
