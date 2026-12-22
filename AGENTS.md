@@ -41,10 +41,11 @@ O usuário navega arrastando o dedo **para a esquerda** para avançar de uma tel
 - Não usar `delay()` em loops de renderização ou tratamento de toque.
 - Manter baixo consumo de RAM/PSRAM e liberar buffers de resposta JSON (`ArduinoJson` ou similar) corretamente.
 
-## Regras Obrigatórias de Git & Commit
+## Regras Obrigatórias de Git, Branches & Commit
 
 Siga estas regras **sem exceção**:
 
-1. **Um commit por tarefa concluída:** Cada tarefa ou alteração lógica finalizada deve gerar exatamente um commit isolado e descritivo. Não agrupe tarefas distintas no mesmo commit.
-2. **Sem `push` ou `PR` automático:** Nunca execute `git push`, nunca abra Pull Request e nunca crie branches remotas a menos que o usuário peça explicitamente na conversa.
-3. **Proibido co-autoria:** **NUNCA** adicione trailers de co-autoria na mensagem de commit (ex.: `Co-authored-by: ...`). O commit deve conter apenas o autor local do Git, sem nenhuma marca de agente no GitHub.
+1. **Uma nova branch por feature:** Antes de iniciar o desenvolvimento de qualquer feature, crie uma nova branch local dedicada (ex.: `feat/rosto-expressoes`, `feat/tela-spotify`, `feat/tela-github`). Nunca desenvolva nem commite diretamente na `main`.
+2. **Um commit por tarefa concluída:** Cada tarefa ou alteração lógica finalizada dentro da branch deve gerar exatamente um commit isolado e descritivo. Não agrupe tarefas distintas no mesmo commit.
+3. **Sem `push` ou `PR` automático:** Nunca execute `git push` nem abra Pull Request a menos que o usuário peça explicitamente na conversa. Quando o usuário solicitar um `push` ou `PR`, suba a(s) branch(es) da(s) feature(s) criada(s) para o GitHub (ex.: `git push -u origin <branch-name>`).
+4. **Proibido co-autoria:** **NUNCA** adicione trailers de co-autoria na mensagem de commit (ex.: `Co-authored-by: ...`). O commit deve conter apenas o autor local do Git, sem nenhuma marca de agente no GitHub.
