@@ -1,5 +1,8 @@
 #include "screens/face_screen.h"
 
+#include <Arduino.h>
+#include <Preferences.h>
+#include <esp_system.h>
 #include <math.h>
 
 #include "display/display_manager.h"
@@ -106,8 +109,33 @@ bool FaceScreen::create(DisplayManager& display) {
   buildThinking(_faces[static_cast<uint8_t>(ExpressionType::Thinking)]);
   buildSleepy(_faces[static_cast<uint8_t>(ExpressionType::Sleepy)]);
 
-  setExpression(ExpressionType::Neutral, false);
+  selectDifferentExpression(false);
   return true;
+}
+
+ExpressionType FaceScreen::selectDifferentExpression(bool animate) {
+  Preferences prefs;
+  const bool prefsOpen = prefs.begin("buddy", false);
+  uint8_t prevIdx = prefsOpen ? prefs.getUChar("last_expr", kFaceCount)
+                              : static_cast<uint8_t>(getExpression());
+
+  uint8_t nextIdx = static_cast<uint8_t>(esp_random() % kFaceCount);
+  if (kFaceCount > 1 && nextIdx == prevIdx) {
+    const uint8_t offset =
+        1 + static_cast<uint8_t>(esp_random() % (kFaceCount - 1));
+    nextIdx = static_cast<uint8_t>((prevIdx + offset) % kFaceCount);
+  }
+
+  if (prefsOpen) {
+    prefs.putUChar("last_expr", nextIdx);
+    prefs.end();
+  }
+
+  const auto nextExpr = static_cast<ExpressionType>(nextIdx);
+  setExpression(nextExpr, animate);
+  Serial.printf("[Face] Expressao selecionada: %s\n",
+                expressionToString(nextExpr));
+  return nextExpr;
 }
 
 void FaceScreen::setExpression(ExpressionType expr, bool animate) {

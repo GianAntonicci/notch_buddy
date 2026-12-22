@@ -122,6 +122,7 @@ bool DisplayManager::begin() {
     if (lv_indev_t* touch = lv_indev_create()) {
       lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
       lv_indev_set_display(touch, _disp);
+      lv_indev_set_user_data(touch, this);
       lv_indev_set_read_cb(touch, lvglTouchCb);
     }
   }
@@ -208,11 +209,18 @@ void DisplayManager::setActiveTile(lv_obj_t* tile, bool animate) {
   }
 }
 
+lv_obj_t* DisplayManager::getActiveTile() const {
+  if (_tileview == nullptr) {
+    return nullptr;
+  }
+  return lv_tileview_get_tile_active(_tileview);
+}
+
 uint32_t DisplayManager::lvglTickCb() {
   return millis();
 }
 
-void DisplayManager::lvglTouchCb(lv_indev_t* /*input*/, lv_indev_data_t* data) {
+void DisplayManager::lvglTouchCb(lv_indev_t* input, lv_indev_data_t* data) {
   constexpr uint8_t kFirstTouchRegister = 0x02;
   constexpr uint8_t kTouchBytes = 5;
 
@@ -236,6 +244,10 @@ void DisplayManager::lvglTouchCb(lv_indev_t* /*input*/, lv_indev_data_t* data) {
       x < display_config::kPhysicalWidth && y < display_config::kPhysicalHeight) {
     data->point = {x, y};
     data->state = LV_INDEV_STATE_PRESSED;
+    if (auto* self =
+            static_cast<DisplayManager*>(lv_indev_get_user_data(input))) {
+      self->_lastTouchMs = millis();
+    }
   }
 }
 

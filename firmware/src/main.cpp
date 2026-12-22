@@ -20,6 +20,7 @@
 namespace {
 
 constexpr uint32_t kSpotifyPollIntervalMs = 5000;
+constexpr uint32_t kAutoRotateIntervalMs = 7000;
 constexpr uint32_t kWifiLogIntervalMs = 2000;
 constexpr uint32_t kWifiReconnectIntervalMs = 10000;
 constexpr uint32_t kWorkerStackBytes = 12288;
@@ -44,6 +45,11 @@ WeatherScreen weatherScreen;
 WeatherService weather(kSaoPauloLat, kSaoPauloLon);
 QueueHandle_t githubUpdates = nullptr;
 QueueHandle_t weatherUpdates = nullptr;
+
+constexpr uint8_t kAppTileCount = 4;
+lv_obj_t* appTiles[kAppTileCount] = {};
+uint32_t lastAutoRotateMs = 0;
+uint32_t lastObservedTouchMs = 0;
 
 struct SharedSpotifyState {
   bool hasTrackUpdate = false;
@@ -359,16 +365,20 @@ void setup() {
     if (!faceScreen.create(display)) {
       Serial.println("[UI] Falha ao criar telas de rostos.");
     }
-    lv_obj_t* spotifyTile = display.addHorizontalTile(0);
-    if (!spotifyScreen.create(spotifyTile)) {
+    appTiles[0] = display.addHorizontalTile(0);
+    if (!spotifyScreen.create(appTiles[0])) {
       Serial.println("[UI] Falha ao criar tela do Spotify.");
     } else {
-      display.setActiveTile(spotifyTile, false);
+      display.setActiveTile(appTiles[0], false);
     }
-    githubScreen.create(display.addHorizontalTile(1));
-    clockScreen.create(display.addHorizontalTile(2));
-    weatherScreen.create(display.addHorizontalTile(3));
+    appTiles[1] = display.addHorizontalTile(1);
+    githubScreen.create(appTiles[1]);
+    appTiles[2] = display.addHorizontalTile(2);
+    clockScreen.create(appTiles[2]);
+    appTiles[3] = display.addHorizontalTile(3);
+    weatherScreen.create(appTiles[3]);
     display.showFacesRow(false);
+    lastAutoRotateMs = millis();
   }
 
   WiFi.mode(WIFI_STA);
@@ -457,6 +467,36 @@ void loop() {
   if (hasTrackUpdate) {
     spotifyScreen.update(status, track, nowMs);
     printSpotifyUpdate(status, track, lastHttpCode);
+  }
+
+  const uint32_t touchMs = display.lastTouchMs();
+  if (touchMs != lastObservedTouchMs) {
+    lastObservedTouchMs = touchMs;
+    lastAutoRotateMs = nowMs;
+  }
+
+  if (appTiles[0] != nullptr &&
+      (nowMs - lastAutoRotateMs >= kAutoRotateIntervalMs)) {
+    lastAutoRotateMs = nowMs;
+    if (display.isFacesRowActive()) {
+      display.setActiveTile(appTiles[0], false);
+      display.showAppsRow(true);
+    } else {
+      lv_obj_t* currentApp = display.getActiveTile();
+      int nextIdx = -1;
+      for (int i = 0; i < kAppTileCount; ++i) {
+        if (appTiles[i] == currentApp) {
+          nextIdx = i + 1;
+          break;
+        }
+      }
+      if (nextIdx >= 0 && nextIdx < kAppTileCount) {
+        display.setActiveTile(appTiles[nextIdx], true);
+      } else {
+        faceScreen.selectDifferentExpression(false);
+        display.showFacesRow(true);
+      }
+    }
   }
 
   faceScreen.tick(nowMs);

@@ -23,6 +23,7 @@ class FaceScreen {
  public:
   bool create(DisplayManager& display);
   void setExpression(ExpressionType expr, bool animate = true);
+  ExpressionType selectDifferentExpression(bool animate = false);
   ExpressionType getExpression() const;
   void tick(uint32_t nowMs);
 

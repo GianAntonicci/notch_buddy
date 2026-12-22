@@ -20,6 +20,8 @@ class DisplayManager {
 
   lv_obj_t* addHorizontalTile(uint8_t colIndex);
   void setActiveTile(lv_obj_t* tile, bool animate = false);
+  lv_obj_t* getActiveTile() const;
+  uint32_t lastTouchMs() const { return _lastTouchMs; }
   lv_display_t* getDisplay() const { return _disp; }
 
  private:
@@ -40,4 +42,5 @@ class DisplayManager {
   lv_obj_t* _tileview = nullptr;
   uint8_t* _drawBuf = nullptr;
   uint8_t* _rotBuf = nullptr;
+  uint32_t _lastTouchMs = 0;
 };
