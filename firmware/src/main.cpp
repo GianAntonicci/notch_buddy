@@ -9,6 +9,7 @@
 #include "config/display_config.h"
 #include "display/display_manager.h"
 #include "screens/clock_screen.h"
+#include "screens/face_screen.h"
 #include "screens/github_screen.h"
 #include "screens/spotify_screen.h"
 #include "screens/weather_screen.h"
@@ -33,6 +34,7 @@ constexpr double kSaoPauloLon = -46.6333;
 constexpr long kGmtOffsetSec = -3L * 3600L;  // BRT (UTC-3)
 
 DisplayManager display;
+FaceScreen faceScreen;
 SpotifyScreen spotifyScreen;
 SpotifyService spotify;
 GitHubScreen githubScreen;
@@ -354,6 +356,9 @@ void setup() {
   if (!display.begin()) {
     Serial.println("[Display] Falha ao inicializar CO5300/LVGL.");
   } else {
+    if (!faceScreen.create(display)) {
+      Serial.println("[UI] Falha ao criar telas de rostos.");
+    }
     lv_obj_t* spotifyTile = display.addHorizontalTile(0);
     if (!spotifyScreen.create(spotifyTile)) {
       Serial.println("[UI] Falha ao criar tela do Spotify.");
@@ -363,6 +368,7 @@ void setup() {
     githubScreen.create(display.addHorizontalTile(1));
     clockScreen.create(display.addHorizontalTile(2));
     weatherScreen.create(display.addHorizontalTile(3));
+    display.showFacesRow(false);
   }
 
   WiFi.mode(WIFI_STA);
@@ -453,6 +459,7 @@ void loop() {
     printSpotifyUpdate(status, track, lastHttpCode);
   }
 
+  faceScreen.tick(nowMs);
   spotifyScreen.tick(nowMs);
   clockScreen.tick(nowMs);
   display.loop();
