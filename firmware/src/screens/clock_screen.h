@@ -13,6 +13,7 @@ class ClockScreen {
   void updateDateTime(const struct tm& localTime);
 
   lv_obj_t* _status = nullptr;
+  lv_obj_t* _timeLabel = nullptr;
   uint32_t _lastTickMs = 0;
   time_t _lastRenderedEpoch = 0;
   bool _hasValidTime = false;

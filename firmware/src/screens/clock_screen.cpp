@@ -55,6 +55,9 @@ void ClockScreen::create(lv_obj_t* parent) {
                      0, 0);
   lv_obj_align(_status, LV_ALIGN_TOP_RIGHT, -kMargin, 24);
 
+  _timeLabel = addLabel(parent, "--:--:--", &lv_font_montserrat_48, kForeground,
+                        kMargin, 48);
+
   lv_obj_t* back = addLabel(parent, LV_SYMBOL_LEFT " GitHub",
                             &lv_font_montserrat_12, kMuted, 0, 0);
   lv_obj_align(back, LV_ALIGN_TOP_RIGHT, -kMargin, 248);
@@ -95,4 +98,9 @@ void ClockScreen::tick(uint32_t nowMs) {
   updateDateTime(localTime);
 }
 
-void ClockScreen::updateDateTime(const struct tm& /*localTime*/) {}
+void ClockScreen::updateDateTime(const struct tm& localTime) {
+  if (_timeLabel != nullptr) {
+    lv_label_set_text_fmt(_timeLabel, "%02d:%02d:%02d", localTime.tm_hour,
+                          localTime.tm_min, localTime.tm_sec);
+  }
+}
