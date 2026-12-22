@@ -73,6 +73,7 @@ void ClockScreen::create(lv_obj_t* parent) {
 
   _dayLabel = addInfoCard(parent, 0, "Dia", &lv_font_montserrat_22);
   _monthLabel = addInfoCard(parent, 1, "Mes", &lv_font_montserrat_16);
+  _yearLabel = addInfoCard(parent, 2, "Ano", &lv_font_montserrat_22);
 
   lv_obj_t* back = addLabel(parent, LV_SYMBOL_LEFT " GitHub",
                             &lv_font_montserrat_12, kMuted, 0, 0);
@@ -127,5 +128,8 @@ void ClockScreen::updateDateTime(const struct tm& localTime) {
   if (_monthLabel != nullptr && localTime.tm_mon >= 0 &&
       localTime.tm_mon < 12) {
     lv_label_set_text(_monthLabel, kMonths[localTime.tm_mon]);
+  }
+  if (_yearLabel != nullptr) {
+    lv_label_set_text_fmt(_yearLabel, "%04d", localTime.tm_year + 1900);
   }
 }
