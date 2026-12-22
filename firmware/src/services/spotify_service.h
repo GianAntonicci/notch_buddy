@@ -6,6 +6,7 @@
 struct SpotifyTrack {
   String title;
   String artist;
+  String albumArtUrl;
   bool isPlaying = false;
   uint32_t progressMs = 0;
   uint32_t durationMs = 0;
@@ -33,6 +34,10 @@ class SpotifyService {
 
   bool refreshAccessToken();
   SpotifyStatus fetchCurrentlyPlaying(SpotifyTrack& outTrack);
+  bool downloadAlbumArtJpeg(const String& url,
+                            uint8_t** outBuffer,
+                            size_t& outSize,
+                            size_t maxBytes);
 
   bool hasValidToken() const;
   bool isRateLimited() const;

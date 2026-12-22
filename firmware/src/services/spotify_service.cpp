@@ -4,6 +4,8 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_heap_caps.h>
+#include <stdlib.h>
 
 namespace {
 
@@ -297,6 +299,9 @@ bool SpotifyService::parseTrackResponse(Stream& stream, SpotifyTrack& outTrack) 
   filter["item"]["name"] = true;
   filter["item"]["duration_ms"] = true;
   filter["item"]["artists"][0]["name"] = true;
+  filter["item"]["album"]["images"][0]["url"] = true;
+  filter["item"]["album"]["images"][0]["width"] = true;
+  filter["item"]["album"]["images"][0]["height"] = true;
 
   JsonDocument doc;
   const DeserializationError err =
@@ -319,11 +324,154 @@ bool SpotifyService::parseTrackResponse(Stream& stream, SpotifyTrack& outTrack) 
     outTrack.artist = artist ? artist : "";
     outTrack.durationMs = item["duration_ms"] | 0U;
     outTrack.hasTrack = !outTrack.title.isEmpty();
+
+    const JsonArrayConst images = item["album"]["images"].as<JsonArrayConst>();
+    if (!images.isNull()) {
+      constexpr int kTargetCoverSize = 220;
+      const char* bestUrl = nullptr;
+      int bestSize = 0;
+
+      for (const JsonVariantConst img : images) {
+        const char* url = img["url"];
+        if (url == nullptr || url[0] == '\0') {
+          continue;
+        }
+        const int width = img["width"] | 0;
+        if (bestUrl == nullptr) {
+          bestUrl = url;
+          bestSize = width;
+          continue;
+        }
+
+        const bool bestMeetsTarget = bestSize >= kTargetCoverSize;
+        const bool currMeetsTarget = width >= kTargetCoverSize;
+        if (currMeetsTarget && (!bestMeetsTarget || width < bestSize)) {
+          bestUrl = url;
+          bestSize = width;
+        } else if (!bestMeetsTarget && width > bestSize) {
+          bestUrl = url;
+          bestSize = width;
+        }
+      }
+
+      if (bestUrl != nullptr) {
+        outTrack.albumArtUrl = bestUrl;
+      }
+    }
   } else {
     outTrack.hasTrack = false;
   }
 
   doc.clear();
+  return true;
+}
+
+bool SpotifyService::downloadAlbumArtJpeg(const String& url,
+                                          uint8_t** outBuffer,
+                                          size_t& outSize,
+                                          size_t maxBytes) {
+  if (outBuffer == nullptr || url.isEmpty() || maxBytes < 4) {
+    return false;
+  }
+  *outBuffer = nullptr;
+  outSize = 0;
+
+  if (WiFi.status() != WL_CONNECTED) {
+    return false;
+  }
+
+  WiFiClientSecure client;
+  client.setInsecure();  // Temporário para testes
+  client.setTimeout(8);
+
+  HTTPClient http;
+  http.useHTTP10(true);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.setConnectTimeout(kConnectTimeoutMs);
+  http.setTimeout(8000);
+
+  if (!http.begin(client, url)) {
+    client.stop();
+    return false;
+  }
+  http.addHeader("Accept-Encoding", "identity");
+
+  const int httpCode = http.GET();
+  if (httpCode != HTTP_CODE_OK) {
+    http.end();
+    client.stop();
+    return false;
+  }
+
+  const int contentLength = http.getSize();
+  if (contentLength > 0 && static_cast<size_t>(contentLength) > maxBytes) {
+    http.end();
+    client.stop();
+    return false;
+  }
+
+  const size_t allocSize =
+      (contentLength > 0) ? static_cast<size_t>(contentLength) : maxBytes;
+  uint8_t* buffer = static_cast<uint8_t*>(
+      heap_caps_malloc(allocSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (buffer == nullptr) {
+    buffer = static_cast<uint8_t*>(malloc(allocSize));
+  }
+  if (buffer == nullptr) {
+    http.end();
+    client.stop();
+    return false;
+  }
+
+  WiFiClient* stream = http.getStreamPtr();
+  size_t totalRead = 0;
+  const uint32_t startMs = millis();
+  constexpr uint32_t kReadTimeoutMs = 8000;
+
+  while ((http.connected() || stream->available() > 0) &&
+         (contentLength < 0 || totalRead < static_cast<size_t>(contentLength))) {
+    const int avail = stream->available();
+    if (avail > 0) {
+      const size_t remaining = allocSize - totalRead;
+      if (remaining == 0) {
+        if (contentLength < 0) {
+          // Excedeu limite máximo sem Content-Length conhecido
+          totalRead = 0;
+        }
+        break;
+      }
+      const size_t toRead =
+          (static_cast<size_t>(avail) < remaining) ? static_cast<size_t>(avail) : remaining;
+      const int bytesRead = stream->readBytes(buffer + totalRead, toRead);
+      if (bytesRead > 0) {
+        totalRead += static_cast<size_t>(bytesRead);
+      }
+    } else if (!http.connected()) {
+      break;
+    } else {
+      if (millis() - startMs > kReadTimeoutMs) {
+        totalRead = 0;
+        break;
+      }
+      yield();
+    }
+  }
+
+  http.end();
+  client.stop();
+
+  const bool complete =
+      (contentLength <= 0 || totalRead == static_cast<size_t>(contentLength));
+  const bool validJpegHeader =
+      (totalRead >= 4 && buffer[0] == 0xFF && buffer[1] == 0xD8);
+
+  if (!complete || !validJpegHeader) {
+    free(buffer);
+    return false;
+  }
+
+  *outBuffer = buffer;
+  outSize = totalRead;
   return true;
 }
 
