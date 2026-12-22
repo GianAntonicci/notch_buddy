@@ -1,3 +1,7 @@
 .vscode
 .DS_Store
 .env
+.pio/
+firmware/.pio/
+include/secrets.h
+firmware/include/secrets.h
