@@ -21,6 +21,7 @@ class DisplayManager {
                           const lv_area_t* area,
                           uint8_t* pxMap);
   static void lvglRounderCb(lv_event_t* event);
+  static void lvglTouchCb(lv_indev_t* input, lv_indev_data_t* data);
 
   Arduino_DataBus* _bus = nullptr;
   Arduino_CO5300* _gfx = nullptr;

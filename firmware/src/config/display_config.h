@@ -53,10 +53,11 @@ constexpr int8_t kPinSdio2 = 13;
 constexpr int8_t kPinSdio3 = 14;
 constexpr int8_t kPinReset = 21;
 
-// Pinos I2C do touch capacitivo (FT3168) para integracao futura de gestos/swipe
+// Pinos I2C do touch capacitivo (FT3168)
 constexpr int8_t kPinTouchSda = 47;
 constexpr int8_t kPinTouchScl = 48;
 constexpr int8_t kPinTouchInt = 18;
+constexpr uint8_t kTouchAddress = 0x38;
 
 // Dimensao da capa do album na tela do Spotify em paisagem (192x192)
 constexpr uint16_t kSpotifyCoverSize = 192;

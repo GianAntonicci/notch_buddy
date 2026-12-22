@@ -1,15 +1,24 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <stdlib.h>
 
 #include "config/display_config.h"
 #include "display/display_manager.h"
+#include "screens/github_screen.h"
 #include "screens/spotify_screen.h"
 #include "secrets.h"
 #include "services/spotify_service.h"
+
+#ifndef GITHUB_USERNAME
+#define GITHUB_USERNAME ""
+#endif
+#ifndef GITHUB_TOKEN
+#define GITHUB_TOKEN ""
+#endif
 
 namespace {
 
@@ -17,10 +26,15 @@ constexpr uint32_t kSpotifyPollIntervalMs = 5000;
 constexpr uint32_t kWifiLogIntervalMs = 2000;
 constexpr uint32_t kWifiReconnectIntervalMs = 10000;
 constexpr uint32_t kWorkerStackBytes = 12288;
+constexpr uint32_t kGitHubPollIntervalMs = 5 * 60 * 1000;
+constexpr uint32_t kGitHubRetryIntervalMs = 60 * 1000;
 
 DisplayManager display;
 SpotifyScreen spotifyScreen;
 SpotifyService spotify;
+GitHubScreen githubScreen;
+GitHubService github(GITHUB_USERNAME, GITHUB_TOKEN);
+QueueHandle_t githubUpdates = nullptr;
 
 struct SharedSpotifyState {
   bool hasTrackUpdate = false;
@@ -35,6 +49,40 @@ struct SharedSpotifyState {
 
 SemaphoreHandle_t stateMutex = nullptr;
 SharedSpotifyState sharedState;
+
+void githubWorkerTask(void* /*param*/) {
+  GitHubSnapshot snapshot;
+  uint32_t lastAttemptMs = 0;
+  uint32_t intervalMs = 0;
+  bool clockStarted = false;
+  for (;;) {
+    const uint32_t now = millis();
+    if (WiFi.status() != WL_CONNECTED) {
+      if (snapshot.status != GitHubStatus::Offline) {
+        snapshot.status = GitHubStatus::Offline;
+        xQueueOverwrite(githubUpdates, &snapshot);
+      }
+    } else if (now - lastAttemptMs >= intervalMs) {
+      if (!clockStarted) {
+        configTime(0, 0, "pool.ntp.org", "time.google.com");
+        clockStarted = true;
+      }
+      snapshot.status = github.fetchProfile(snapshot.profile);
+      lastAttemptMs = millis();
+      intervalMs = kGitHubRetryIntervalMs;
+      if (snapshot.status == GitHubStatus::Ok) {
+        snapshot.hasProfile = true;
+        intervalMs = kGitHubPollIntervalMs;
+      } else if (snapshot.status == GitHubStatus::RateLimited) {
+        intervalMs = github.retryIntervalMs();
+      } else if (snapshot.status == GitHubStatus::Loading) {
+        intervalMs = 5000;
+      }
+      xQueueOverwrite(githubUpdates, &snapshot);
+    }
+    vTaskDelay(pdMS_TO_TICKS(500));
+  }
+}
 
 String formatTimeMs(uint32_t timeMs) {
   const uint32_t totalSeconds = timeMs / 1000UL;
@@ -256,6 +304,7 @@ void setup() {
     } else {
       display.setActiveTile(spotifyTile, false);
     }
+    githubScreen.create(display.addHorizontalTile(1));
   }
 
   WiFi.mode(WIFI_STA);
@@ -268,10 +317,31 @@ void setup() {
   stateMutex = xSemaphoreCreateMutex();
   xTaskCreatePinnedToCore(spotifyWorkerTask, "spotify_worker",
                           kWorkerStackBytes, nullptr, 1, nullptr, 0);
+
+  if (!github.isConfigured()) {
+    githubScreen.update({GitHubStatus::NotConfigured});
+  } else {
+    githubUpdates = xQueueCreate(1, sizeof(GitHubSnapshot));
+    if (githubUpdates == nullptr ||
+        xTaskCreatePinnedToCore(githubWorkerTask, "github_worker",
+                                kWorkerStackBytes, nullptr, 1, nullptr, 0) != pdPASS) {
+      if (githubUpdates != nullptr) {
+        vQueueDelete(githubUpdates);
+        githubUpdates = nullptr;
+      }
+      githubScreen.update({GitHubStatus::RequestFailed});
+    }
+  }
 }
 
 void loop() {
   const uint32_t nowMs = millis();
+
+  GitHubSnapshot githubSnapshot;
+  if (githubUpdates != nullptr &&
+      xQueueReceive(githubUpdates, &githubSnapshot, 0) == pdTRUE) {
+    githubScreen.update(githubSnapshot);
+  }
 
   bool hasTrackUpdate = false;
   SpotifyStatus status = SpotifyStatus::WifiDisconnected;
