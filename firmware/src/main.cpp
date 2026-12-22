@@ -13,13 +13,6 @@
 #include "secrets.h"
 #include "services/spotify_service.h"
 
-#ifndef GITHUB_USERNAME
-#define GITHUB_USERNAME ""
-#endif
-#ifndef GITHUB_TOKEN
-#define GITHUB_TOKEN ""
-#endif
-
 namespace {
 
 constexpr uint32_t kSpotifyPollIntervalMs = 5000;
