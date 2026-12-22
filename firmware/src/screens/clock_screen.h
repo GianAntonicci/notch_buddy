@@ -1,0 +1,19 @@
+#pragma once
+
+#include <lvgl.h>
+#include <stdint.h>
+#include <time.h>
+
+class ClockScreen {
+ public:
+  void create(lv_obj_t* parent);
+  void tick(uint32_t nowMs);
+
+ private:
+  void updateDateTime(const struct tm& localTime);
+
+  lv_obj_t* _status = nullptr;
+  uint32_t _lastTickMs = 0;
+  time_t _lastRenderedEpoch = 0;
+  bool _hasValidTime = false;
+};
