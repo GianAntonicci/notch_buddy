@@ -119,10 +119,47 @@ bool SpotifyScreen::create(lv_obj_t* parent) {
   lv_obj_set_style_bg_opa(_root, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_pad_all(_root, 0, LV_PART_MAIN);
 
-  // Header superior (y = 14)
+  // Layout em modo paisagem (456x280):
+  // - Esquerda: capa do album 192x192 centralizada verticalmente (x = 24, y = 44)
+  // - Direita: cabecalho, titulo, artista, status, barra de progresso e tempos (x = 232..434)
+  constexpr int32_t kCoverX = 24;
+  constexpr int32_t kRightX = 232;
+  constexpr int32_t kRightWidth = 202;
+  constexpr int32_t kRightMargin = 22;
+
+  // Moldura da capa do album (192x192, cantos arredondados)
+  _coverBox = lv_obj_create(_root);
+  lv_obj_set_size(_coverBox, display_config::kSpotifyCoverSize,
+                  display_config::kSpotifyCoverSize);
+  lv_obj_align(_coverBox, LV_ALIGN_LEFT_MID, kCoverX, 0);
+  lv_obj_set_style_radius(_coverBox, 16, LV_PART_MAIN);
+  lv_obj_set_style_clip_corner(_coverBox, true, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(_coverBox, lv_color_hex(kColorCard), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(_coverBox, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_border_color(_coverBox, lv_color_hex(kColorBorder),
+                                LV_PART_MAIN);
+  lv_obj_set_style_border_width(_coverBox, 1, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(_coverBox, 0, LV_PART_MAIN);
+  lv_obj_clear_flag(_coverBox, LV_OBJ_FLAG_SCROLLABLE);
+
+  _coverPlaceholder = lv_label_create(_coverBox);
+  lv_label_set_text(_coverPlaceholder, LV_SYMBOL_AUDIO);
+  lv_obj_center(_coverPlaceholder);
+  lv_obj_set_style_text_font(_coverPlaceholder, &lv_font_montserrat_22,
+                             LV_PART_MAIN);
+  lv_obj_set_style_text_color(_coverPlaceholder, lv_color_hex(kColorGrayMuted),
+                              LV_PART_MAIN);
+
+  _coverImage = lv_image_create(_coverBox);
+  lv_obj_set_size(_coverImage, display_config::kSpotifyCoverSize,
+                  display_config::kSpotifyCoverSize);
+  lv_obj_center(_coverImage);
+  lv_obj_add_flag(_coverImage, LV_OBJ_FLAG_HIDDEN);
+
+  // Cabecalho na coluna direita (y = 44)
   lv_obj_t* header = lv_obj_create(_root);
-  lv_obj_set_size(header, 240, 24);
-  lv_obj_align(header, LV_ALIGN_TOP_MID, 0, 14);
+  lv_obj_set_size(header, kRightWidth, 20);
+  lv_obj_set_pos(header, kRightX, 44);
   lv_obj_set_style_bg_opa(header, LV_OPA_TRANSP, LV_PART_MAIN);
   lv_obj_set_style_border_width(header, 0, LV_PART_MAIN);
   lv_obj_set_style_pad_all(header, 0, LV_PART_MAIN);
@@ -152,65 +189,36 @@ bool SpotifyScreen::create(lv_obj_t* parent) {
   lv_obj_set_style_text_color(_headerStateLabel, lv_color_hex(kColorGrayMuted),
                               LV_PART_MAIN);
 
-  // Moldura da capa do album (220x220, cantos arredondados, y = 46)
-  _coverBox = lv_obj_create(_root);
-  lv_obj_set_size(_coverBox, display_config::kSpotifyCoverSize,
-                  display_config::kSpotifyCoverSize);
-  lv_obj_align(_coverBox, LV_ALIGN_TOP_MID, 0, 46);
-  lv_obj_set_style_radius(_coverBox, 18, LV_PART_MAIN);
-  lv_obj_set_style_clip_corner(_coverBox, true, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(_coverBox, lv_color_hex(kColorCard), LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(_coverBox, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_set_style_border_color(_coverBox, lv_color_hex(kColorBorder),
-                                LV_PART_MAIN);
-  lv_obj_set_style_border_width(_coverBox, 1, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(_coverBox, 0, LV_PART_MAIN);
-  lv_obj_clear_flag(_coverBox, LV_OBJ_FLAG_SCROLLABLE);
-
-  _coverPlaceholder = lv_label_create(_coverBox);
-  lv_label_set_text(_coverPlaceholder, LV_SYMBOL_AUDIO);
-  lv_obj_center(_coverPlaceholder);
-  lv_obj_set_style_text_font(_coverPlaceholder, &lv_font_montserrat_22,
-                             LV_PART_MAIN);
-  lv_obj_set_style_text_color(_coverPlaceholder, lv_color_hex(kColorGrayMuted),
-                              LV_PART_MAIN);
-
-  _coverImage = lv_image_create(_coverBox);
-  lv_obj_set_size(_coverImage, display_config::kSpotifyCoverSize,
-                  display_config::kSpotifyCoverSize);
-  lv_obj_center(_coverImage);
-  lv_obj_add_flag(_coverImage, LV_OBJ_FLAG_HIDDEN);
-
-  // Titulo da musica (y = 280)
+  // Titulo da musica (y = 74)
   _titleLabel = lv_label_create(_root);
-  lv_obj_set_width(_titleLabel, 244);
-  lv_obj_align(_titleLabel, LV_ALIGN_TOP_MID, 0, 280);
+  lv_obj_set_width(_titleLabel, kRightWidth);
+  lv_obj_set_pos(_titleLabel, kRightX, 74);
   lv_label_set_long_mode(_titleLabel, LV_LABEL_LONG_SCROLL_CIRCULAR);
-  lv_obj_set_style_text_align(_titleLabel, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+  lv_obj_set_style_text_align(_titleLabel, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
   lv_obj_set_style_text_font(_titleLabel, &lv_font_montserrat_22, LV_PART_MAIN);
   lv_obj_set_style_text_color(_titleLabel, lv_color_hex(kColorWhite),
                               LV_PART_MAIN);
   lv_label_set_text(_titleLabel, "Conectando...");
 
-  // Nome do artista (y = 312)
+  // Nome do artista (y = 106)
   _artistLabel = lv_label_create(_root);
-  lv_obj_set_width(_artistLabel, 244);
-  lv_obj_align(_artistLabel, LV_ALIGN_TOP_MID, 0, 312);
+  lv_obj_set_width(_artistLabel, kRightWidth);
+  lv_obj_set_pos(_artistLabel, kRightX, 106);
   lv_label_set_long_mode(_artistLabel, LV_LABEL_LONG_SCROLL_CIRCULAR);
-  lv_obj_set_style_text_align(_artistLabel, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+  lv_obj_set_style_text_align(_artistLabel, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
   lv_obj_set_style_text_font(_artistLabel, &lv_font_montserrat_16,
                              LV_PART_MAIN);
   lv_obj_set_style_text_color(_artistLabel, lv_color_hex(kColorGrayLight),
                               LV_PART_MAIN);
   lv_label_set_text(_artistLabel, "Aguardando Wi-Fi");
 
-  // Pill de estado (Tocando / Pausado / etc., y = 346)
+  // Pill de estado (Tocando / Pausado / etc., y = 140)
   _statusPill = lv_obj_create(_root);
   lv_obj_set_size(_statusPill, LV_SIZE_CONTENT, 24);
-  lv_obj_align(_statusPill, LV_ALIGN_TOP_MID, 0, 346);
+  lv_obj_set_pos(_statusPill, kRightX, 140);
   lv_obj_set_style_radius(_statusPill, LV_RADIUS_CIRCLE, LV_PART_MAIN);
   lv_obj_set_style_border_width(_statusPill, 0, LV_PART_MAIN);
-  lv_obj_set_style_pad_hor(_statusPill, 14, LV_PART_MAIN);
+  lv_obj_set_style_pad_hor(_statusPill, 12, LV_PART_MAIN);
   lv_obj_set_style_pad_ver(_statusPill, 4, LV_PART_MAIN);
   lv_obj_clear_flag(_statusPill, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -219,10 +227,10 @@ bool SpotifyScreen::create(lv_obj_t* parent) {
   lv_obj_set_style_text_font(_statusPillLabel, &lv_font_montserrat_12,
                              LV_PART_MAIN);
 
-  // Barra de progresso (y = 388)
+  // Barra de progresso (y = 192)
   _progressBar = lv_bar_create(_root);
-  lv_obj_set_size(_progressBar, 236, 8);
-  lv_obj_align(_progressBar, LV_ALIGN_TOP_MID, 0, 388);
+  lv_obj_set_size(_progressBar, kRightWidth, 8);
+  lv_obj_set_pos(_progressBar, kRightX, 192);
   lv_bar_set_range(_progressBar, 0, kProgressBarMax);
   lv_bar_set_value(_progressBar, 0, LV_ANIM_OFF);
   lv_obj_set_style_radius(_progressBar, LV_RADIUS_CIRCLE, LV_PART_MAIN);
@@ -234,9 +242,9 @@ bool SpotifyScreen::create(lv_obj_t* parent) {
                             LV_PART_INDICATOR);
   lv_obj_set_style_bg_opa(_progressBar, LV_OPA_COVER, LV_PART_INDICATOR);
 
-  // Tempos (decorrido a esquerda, duracao total a direita, y = 404)
+  // Tempos (decorrido a esquerda, duracao total a direita, y = 208)
   _elapsedLabel = lv_label_create(_root);
-  lv_obj_align(_elapsedLabel, LV_ALIGN_TOP_LEFT, 22, 404);
+  lv_obj_set_pos(_elapsedLabel, kRightX, 208);
   lv_obj_set_style_text_font(_elapsedLabel, &lv_font_montserrat_14,
                              LV_PART_MAIN);
   lv_obj_set_style_text_color(_elapsedLabel, lv_color_hex(kColorGrayLight),
@@ -244,7 +252,7 @@ bool SpotifyScreen::create(lv_obj_t* parent) {
   lv_label_set_text(_elapsedLabel, "00:00");
 
   _durationLabel = lv_label_create(_root);
-  lv_obj_align(_durationLabel, LV_ALIGN_TOP_RIGHT, -22, 404);
+  lv_obj_align(_durationLabel, LV_ALIGN_TOP_RIGHT, -kRightMargin, 208);
   lv_obj_set_style_text_font(_durationLabel, &lv_font_montserrat_14,
                              LV_PART_MAIN);
   lv_obj_set_style_text_color(_durationLabel, lv_color_hex(kColorGrayLight),
