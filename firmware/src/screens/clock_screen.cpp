@@ -65,11 +65,11 @@ void ClockScreen::create(lv_obj_t* parent) {
   _weekdayLabel = addLabel(parent, "--", &lv_font_montserrat_20, kAccent,
                            kMargin, 110);
 
+  _dayLabel = addInfoCard(parent, 0, "Dia", &lv_font_montserrat_22);
+
   lv_obj_t* back = addLabel(parent, LV_SYMBOL_LEFT " GitHub",
                             &lv_font_montserrat_12, kMuted, 0, 0);
   lv_obj_align(back, LV_ALIGN_TOP_RIGHT, -kMargin, 248);
-
-  (void)addInfoCard;
 }
 
 void ClockScreen::tick(uint32_t nowMs) {
@@ -113,5 +113,8 @@ void ClockScreen::updateDateTime(const struct tm& localTime) {
   if (_weekdayLabel != nullptr && localTime.tm_wday >= 0 &&
       localTime.tm_wday < 7) {
     lv_label_set_text(_weekdayLabel, kWeekdays[localTime.tm_wday]);
+  }
+  if (_dayLabel != nullptr) {
+    lv_label_set_text_fmt(_dayLabel, "%02d", localTime.tm_mday);
   }
 }
