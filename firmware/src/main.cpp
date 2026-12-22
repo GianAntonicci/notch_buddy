@@ -20,7 +20,7 @@
 namespace {
 
 constexpr uint32_t kSpotifyPollIntervalMs = 5000;
-constexpr uint32_t kAutoRotateIntervalMs = 7000;
+constexpr uint32_t kAutoRotateIntervalMs = 5000;
 constexpr uint32_t kWifiLogIntervalMs = 2000;
 constexpr uint32_t kWifiReconnectIntervalMs = 10000;
 constexpr uint32_t kWorkerStackBytes = 12288;
