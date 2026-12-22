@@ -83,13 +83,38 @@ bool DisplayManager::begin() {
   lv_obj_set_style_pad_all(screen, 0, LV_PART_MAIN);
   lv_obj_set_style_border_width(screen, 0, LV_PART_MAIN);
 
-  _tileview = lv_tileview_create(screen);
+  auto styleBlackContainer = [](lv_obj_t* obj) {
+    lv_obj_set_style_bg_color(obj, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(obj, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(obj, 0, LV_PART_MAIN);
+    lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_OFF);
+  };
+
+  _rootTileview = lv_tileview_create(screen);
+  lv_obj_set_size(_rootTileview, display_config::kWidth, display_config::kHeight);
+  styleBlackContainer(_rootTileview);
+  lv_obj_set_scroll_dir(_rootTileview, LV_DIR_VER);
+
+  _facesRowTile = lv_tileview_add_tile(_rootTileview, 0, 0, LV_DIR_BOTTOM);
+  styleBlackContainer(_facesRowTile);
+
+  _appsRowTile = lv_tileview_add_tile(_rootTileview, 0, 1, LV_DIR_TOP);
+  styleBlackContainer(_appsRowTile);
+
+  _facesTileview = lv_tileview_create(_facesRowTile);
+  lv_obj_set_size(_facesTileview, display_config::kWidth, display_config::kHeight);
+  styleBlackContainer(_facesTileview);
+  lv_obj_set_scroll_dir(_facesTileview, LV_DIR_HOR);
+  lv_obj_add_flag(_facesTileview, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+
+  _tileview = lv_tileview_create(_appsRowTile);
   lv_obj_set_size(_tileview, display_config::kWidth, display_config::kHeight);
-  lv_obj_set_style_bg_color(_tileview, lv_color_hex(0x000000), LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(_tileview, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_set_style_border_width(_tileview, 0, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(_tileview, 0, LV_PART_MAIN);
-  lv_obj_set_scrollbar_mode(_tileview, LV_SCROLLBAR_MODE_OFF);
+  styleBlackContainer(_tileview);
+  lv_obj_set_scroll_dir(_tileview, LV_DIR_HOR);
+  lv_obj_add_flag(_tileview, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+
+  lv_tileview_set_tile(_rootTileview, _facesRowTile, LV_ANIM_OFF);
 
   if (Wire.begin(display_config::kPinTouchSda, display_config::kPinTouchScl,
                  400000)) {
@@ -111,6 +136,55 @@ void DisplayManager::loop() {
 void DisplayManager::setBrightness(uint8_t brightness) {
   if (_gfx != nullptr) {
     _gfx->setBrightness(brightness);
+  }
+}
+
+lv_obj_t* DisplayManager::addFaceTile(uint8_t colIndex) {
+  if (_facesTileview == nullptr) {
+    return nullptr;
+  }
+
+  lv_obj_t* tile = lv_tileview_add_tile(_facesTileview, colIndex, 0, LV_DIR_HOR);
+  lv_obj_set_style_bg_color(tile, lv_color_hex(0x000000), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(tile, 0, LV_PART_MAIN);
+  lv_obj_set_style_border_width(tile, 0, LV_PART_MAIN);
+  lv_obj_set_scrollbar_mode(tile, LV_SCROLLBAR_MODE_OFF);
+  return tile;
+}
+
+void DisplayManager::setActiveFaceTile(lv_obj_t* tile, bool animate) {
+  if (_facesTileview != nullptr && tile != nullptr) {
+    lv_tileview_set_tile(_facesTileview, tile,
+                         animate ? LV_ANIM_ON : LV_ANIM_OFF);
+  }
+}
+
+lv_obj_t* DisplayManager::getActiveFaceTile() const {
+  if (_facesTileview == nullptr) {
+    return nullptr;
+  }
+  return lv_tileview_get_tile_active(_facesTileview);
+}
+
+bool DisplayManager::isFacesRowActive() const {
+  if (_rootTileview == nullptr || _facesRowTile == nullptr) {
+    return false;
+  }
+  return lv_tileview_get_tile_active(_rootTileview) == _facesRowTile;
+}
+
+void DisplayManager::showFacesRow(bool animate) {
+  if (_rootTileview != nullptr && _facesRowTile != nullptr) {
+    lv_tileview_set_tile(_rootTileview, _facesRowTile,
+                         animate ? LV_ANIM_ON : LV_ANIM_OFF);
+  }
+}
+
+void DisplayManager::showAppsRow(bool animate) {
+  if (_rootTileview != nullptr && _appsRowTile != nullptr) {
+    lv_tileview_set_tile(_rootTileview, _appsRowTile,
+                         animate ? LV_ANIM_ON : LV_ANIM_OFF);
   }
 }
 
