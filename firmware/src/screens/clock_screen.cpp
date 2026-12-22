@@ -15,6 +15,11 @@ constexpr int32_t kCardWidth = (kContentWidth - 2 * kGap) / 3;
 constexpr uint32_t kRefreshIntervalMs = 250;
 constexpr time_t kFirstValidTime = 1704067200;  // 2024-01-01 UTC
 
+constexpr const char* kWeekdays[7] = {
+    "Domingo",       "Segunda-feira", "Terca-feira", "Quarta-feira",
+    "Quinta-feira",  "Sexta-feira",   "Sabado",
+};
+
 lv_obj_t* addLabel(lv_obj_t* parent, const char* text, const lv_font_t* font,
                    uint32_t color, int32_t x, int32_t y) {
   lv_obj_t* label = lv_label_create(parent);
@@ -57,6 +62,8 @@ void ClockScreen::create(lv_obj_t* parent) {
 
   _timeLabel = addLabel(parent, "--:--:--", &lv_font_montserrat_48, kForeground,
                         kMargin, 48);
+  _weekdayLabel = addLabel(parent, "--", &lv_font_montserrat_20, kAccent,
+                           kMargin, 110);
 
   lv_obj_t* back = addLabel(parent, LV_SYMBOL_LEFT " GitHub",
                             &lv_font_montserrat_12, kMuted, 0, 0);
@@ -102,5 +109,9 @@ void ClockScreen::updateDateTime(const struct tm& localTime) {
   if (_timeLabel != nullptr) {
     lv_label_set_text_fmt(_timeLabel, "%02d:%02d:%02d", localTime.tm_hour,
                           localTime.tm_min, localTime.tm_sec);
+  }
+  if (_weekdayLabel != nullptr && localTime.tm_wday >= 0 &&
+      localTime.tm_wday < 7) {
+    lv_label_set_text(_weekdayLabel, kWeekdays[localTime.tm_wday]);
   }
 }
