@@ -1,0 +1,117 @@
+# Notch Buddy — ESP32-S3 Touch AMOLED 1.64"
+
+Assistente de mesa interativo rodando em um **Waveshare ESP32-S3 Touch AMOLED 1.64"** (modo paisagem `456x280`), com rostos animados minimalistas de alto contraste e painéis em tempo real conectados a APIs externas.
+
+---
+
+## Telas e Recursos
+
+### 1. Rostos Animados (Tela Inicial)
+O aparelho liga exibindo um rosto minimalista de alto contraste otimizado para AMOLED, composto por dois olhos expressivos e detalhes animados em tempo real (sobrancelhas, gota de suor, lágrima, bochechas, pontinhos de pensamento e `Zzz`).
+
+- **8 expressões animadas:** **Neutro**, **Feliz**, **Raiva**, **Medo**, **Triste**, **Surpreso**, **Pensando** e **Sono**.
+- **Expressão diferente a cada inicialização:** usa `esp_random()` com persistência em NVS (`Preferences`) para nunca repetir a mesma expressão do boot anterior.
+- **Interface desacoplada:** `FaceScreen::setExpression(ExpressionType)`.
+
+| Neutro | Feliz | Raiva | Medo |
+| :---: | :---: | :---: | :---: |
+| ![Neutro](docs/faces/01_neutro.png) | ![Feliz](docs/faces/02_feliz.png) | ![Raiva](docs/faces/03_raiva.png) | ![Medo](docs/faces/04_medo.png) |
+
+| Triste | Surpreso | Pensando | Sono |
+| :---: | :---: | :---: | :---: |
+| ![Triste](docs/faces/05_triste.png) | ![Surpreso](docs/faces/06_surpreso.png) | ![Pensando](docs/faces/07_pensando.png) | ![Sono](docs/faces/08_sono.png) |
+
+### 2. Spotify
+- Exibe faixa atual, artista, estado de reprodução, barra de progresso e capa do álbum (decodificada via `JPEGDEC`).
+- Renovação automática de token OAuth2 (`refresh_token`), tratamento de *rate limit* (`429`) e estado offline/nada tocando.
+
+### 3. GitHub
+- Exibe nome, `@login`, commits dos últimos 30 dias, PRs abertos e repositórios públicos via GitHub REST API.
+- Cache em memória para manter os últimos dados visíveis em caso de queda de rede ou limite de requisições.
+
+### 4. Relógio & Data
+- Exibe hora atual, dia da semana, dia, mês e ano sincronizados automaticamente via NTP (`BRT / UTC-3`).
+
+### 5. Clima (São Paulo)
+- Consulta em tempo real via **Open-Meteo** (gratuito e sem necessidade de chave de API).
+- Exibe temperatura, descrição da condição, sensação térmica, umidade, velocidade do vento e ícones coloridos `88x88` em RGB565 (sol, noite limpa, parcialmente nublado, nublado, neblina, chuva e nuvem carregada com raio em tempestades).
+
+---
+
+## Navegação e Rotação Automática
+
+A interface usa um `lv_tileview` 2D com controle por toque capacitivo:
+
+- **Arrastar para o lado:** alterna entre os 8 rostos animados (na linha superior) ou entre **Spotify → GitHub → Relógio → Clima** (na linha de apps).
+- **Arrastar para baixo / cima:** alterna entre a linha de **Rostos** e a linha de **Apps** a partir de qualquer tela.
+- **Rotação automática:** a cada **5 segundos** (configurável em `kAutoRotateIntervalMs` em `firmware/src/main.cpp`), o display percorre o ciclo completo:
+  ```text
+  Rosto (expressão A) → Spotify → GitHub → Relógio → Clima → Rosto (expressão B) → ...
+  ```
+  Qualquer toque na tela reinicia o temporizador para não interromper a navegação manual.
+
+---
+
+## Hardware & Stack
+
+- **Placa:** Waveshare ESP32-S3-Touch-AMOLED-1.64 (painel físico `280x456` CO5300 QSPI rotacionado via LVGL para `456x280`, touch I2C FT3168).
+- **Framework:** PlatformIO + Arduino (`espressif32`).
+- **UI:** LVGL 9 (`lv_tileview`, animações leves sem `delay()` no loop de renderização).
+- **Rede & JSON:** FreeRTOS worker task dedicada no Core 0, `WiFiClientSecure`, `HTTPClient`, `ArduinoJson` 7 e `JPEGDEC`.
+
+---
+
+## Estrutura do Projeto
+
+```text
+.
+├── docs/
+│   └── faces/                   # Imagens PNG de referência (456x280) das 8 expressões
+└── firmware/
+    ├── platformio.ini           # Configuração PlatformIO e dependências
+    ├── include/
+    │   ├── lv_conf.h            # Configuração do LVGL
+    │   └── secrets.example.h    # Modelo de credenciais (copiar para secrets.h)
+    └── src/
+        ├── main.cpp             # Inicialização, worker de rede FreeRTOS e rotação automática
+        ├── config/              # Pinagem, dimensões (456x280) e revisão da placa
+        ├── display/             # DisplayManager (CO5300 + FT3168 + tileview 2D)
+        ├── assets/              # Ícones RGB565 (GitHub e Clima)
+        ├── screens/             # Telas LVGL (Face, Spotify, GitHub, Clock, Weather)
+        └── services/            # Clientes HTTPS (Spotify, GitHub, Open-Meteo)
+```
+
+---
+
+## Configuração e Compilação
+
+### 1. Configurar credenciais
+Copie o arquivo de exemplo e preencha suas credenciais (o arquivo `secrets.h` é ignorado pelo Git):
+
+```bash
+cp firmware/include/secrets.example.h firmware/include/secrets.h
+```
+
+Edite `firmware/include/secrets.h`:
+- `WIFI_SSID` e `WIFI_PASSWORD`: sua rede Wi-Fi 2.4 GHz.
+- `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` e `SPOTIFY_REFRESH_TOKEN`: credenciais OAuth2 do Spotify Web API.
+- `GITHUB_USERNAME` e `GITHUB_TOKEN` *(opcional para dados públicos)*: perfil do GitHub.
+- A tela de **Clima** não requer chave de API.
+
+### 2. Revisão da placa (se necessário)
+Em `firmware/src/config/display_config.h`, ajuste `WAVESHARE_AMOLED_164_V1_1`:
+- `1` para revisão **V1.1** (`CS = 46`, padrão).
+- `0` para revisão **V1.0** (`CS = 9`).
+
+### 3. Compilar e gravar no ESP32-S3
+
+```bash
+# Compilar
+pio run -d firmware
+
+# Gravar na placa
+pio run -d firmware -t upload
+
+# Abrir Serial Monitor (115200 baud)
+pio device monitor -d firmware -b 115200
+```
