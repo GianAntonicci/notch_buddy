@@ -11,8 +11,10 @@
 #include "screens/clock_screen.h"
 #include "screens/github_screen.h"
 #include "screens/spotify_screen.h"
+#include "screens/weather_screen.h"
 #include "secrets.h"
 #include "services/spotify_service.h"
+#include "services/weather_service.h"
 
 namespace {
 
@@ -22,6 +24,12 @@ constexpr uint32_t kWifiReconnectIntervalMs = 10000;
 constexpr uint32_t kWorkerStackBytes = 12288;
 constexpr uint32_t kGitHubPollIntervalMs = 5 * 60 * 1000;
 constexpr uint32_t kGitHubRetryIntervalMs = 60 * 1000;
+constexpr uint32_t kGitHubInitialRetryIntervalMs = 10 * 1000;
+constexpr uint32_t kWeatherPollIntervalMs = 10 * 60 * 1000;
+constexpr uint32_t kWeatherRetryIntervalMs = 60 * 1000;
+constexpr uint32_t kWeatherInitialRetryIntervalMs = 10 * 1000;
+constexpr double kSaoPauloLat = -23.5505;
+constexpr double kSaoPauloLon = -46.6333;
 constexpr long kGmtOffsetSec = -3L * 3600L;  // BRT (UTC-3)
 
 DisplayManager display;
@@ -30,7 +38,10 @@ SpotifyService spotify;
 GitHubScreen githubScreen;
 GitHubService github(GITHUB_USERNAME, GITHUB_TOKEN);
 ClockScreen clockScreen;
+WeatherScreen weatherScreen;
+WeatherService weather(kSaoPauloLat, kSaoPauloLon);
 QueueHandle_t githubUpdates = nullptr;
+QueueHandle_t weatherUpdates = nullptr;
 
 struct SharedSpotifyState {
   bool hasTrackUpdate = false;
@@ -173,6 +184,12 @@ void networkWorkerTask(void* /*param*/) {
   bool hasPolledGitHub = false;
   uint32_t lastGitHubAttemptMs = 0;
   uint32_t githubIntervalMs = 0;
+
+  const bool weatherEnabled = (weatherUpdates != nullptr);
+  WeatherSnapshot weatherSnapshot;
+  bool hasPolledWeather = false;
+  uint32_t lastWeatherAttemptMs = 0;
+  uint32_t weatherIntervalMs = 0;
   bool ntpStarted = false;
 
   for (;;) {
@@ -192,12 +209,20 @@ void networkWorkerTask(void* /*param*/) {
           githubSnapshot.status = GitHubStatus::Offline;
           xQueueOverwrite(githubUpdates, &githubSnapshot);
         }
+        if (weatherEnabled && weatherSnapshot.status != WeatherStatus::Offline) {
+          weatherSnapshot.status = WeatherStatus::Offline;
+          xQueueOverwrite(weatherUpdates, &weatherSnapshot);
+        }
         lastWifiReconnectMs = nowMs;
         WiFi.reconnect();
       } else {
         if (githubEnabled && githubSnapshot.status != GitHubStatus::Offline) {
           githubSnapshot.status = GitHubStatus::Offline;
           xQueueOverwrite(githubUpdates, &githubSnapshot);
+        }
+        if (weatherEnabled && weatherSnapshot.status != WeatherStatus::Offline) {
+          weatherSnapshot.status = WeatherStatus::Offline;
+          xQueueOverwrite(weatherUpdates, &weatherSnapshot);
         }
         if (nowMs - lastWifiLogMs >= kWifiLogIntervalMs) {
           lastWifiLogMs = nowMs;
@@ -224,6 +249,8 @@ void networkWorkerTask(void* /*param*/) {
         configTime(kGmtOffsetSec, 0, "pool.ntp.org", "time.google.com");
         ntpStarted = true;
       }
+      // Aguarda DNS/rota estabilizarem antes do primeiro handshake TLS.
+      vTaskDelay(pdMS_TO_TICKS(500));
     }
 
     if (!hasPolledSpotify || (nowMs - lastSpotifyPollMs >= kSpotifyPollIntervalMs)) {
@@ -274,20 +301,45 @@ void networkWorkerTask(void* /*param*/) {
       const uint32_t attemptStartMs = millis();
       githubSnapshot.status = github.fetchProfile(githubSnapshot.profile);
       lastGitHubAttemptMs = millis();
-      githubIntervalMs = kGitHubRetryIntervalMs;
+      githubIntervalMs = githubSnapshot.hasProfile
+                             ? kGitHubRetryIntervalMs
+                             : kGitHubInitialRetryIntervalMs;
       if (githubSnapshot.status == GitHubStatus::Ok) {
         githubSnapshot.hasProfile = true;
         githubIntervalMs = kGitHubPollIntervalMs;
       } else if (githubSnapshot.status == GitHubStatus::RateLimited) {
         githubIntervalMs = github.retryIntervalMs();
       } else if (githubSnapshot.status == GitHubStatus::Loading) {
-        githubIntervalMs = 5000;
+        githubIntervalMs = 2000;
       }
       Serial.printf("[GitHub] Status: %s (%lu ms) | proxima tentativa em %lu s\n",
                     githubStatusToString(githubSnapshot.status),
                     static_cast<unsigned long>(lastGitHubAttemptMs - attemptStartMs),
                     static_cast<unsigned long>(githubIntervalMs / 1000UL));
       xQueueOverwrite(githubUpdates, &githubSnapshot);
+    }
+
+    if (weatherEnabled &&
+        (!hasPolledWeather ||
+         (millis() - lastWeatherAttemptMs >= weatherIntervalMs))) {
+      hasPolledWeather = true;
+      const uint32_t attemptStartMs = millis();
+      weatherSnapshot.status = weather.fetchCurrent(weatherSnapshot.data);
+      lastWeatherAttemptMs = millis();
+      if (weatherSnapshot.status == WeatherStatus::Ok) {
+        weatherSnapshot.hasData = true;
+        weatherIntervalMs = kWeatherPollIntervalMs;
+      } else {
+        weatherIntervalMs = weatherSnapshot.hasData
+                                ? kWeatherRetryIntervalMs
+                                : kWeatherInitialRetryIntervalMs;
+      }
+      Serial.printf(
+          "[Weather] Status: %s (%lu ms) | proxima tentativa em %lu s\n",
+          weatherStatusToString(weatherSnapshot.status),
+          static_cast<unsigned long>(lastWeatherAttemptMs - attemptStartMs),
+          static_cast<unsigned long>(weatherIntervalMs / 1000UL));
+      xQueueOverwrite(weatherUpdates, &weatherSnapshot);
     }
 
     vTaskDelay(pdMS_TO_TICKS(100));
@@ -310,9 +362,11 @@ void setup() {
     }
     githubScreen.create(display.addHorizontalTile(1));
     clockScreen.create(display.addHorizontalTile(2));
+    weatherScreen.create(display.addHorizontalTile(3));
   }
 
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
@@ -328,6 +382,11 @@ void setup() {
     }
   }
 
+  weatherUpdates = xQueueCreate(1, sizeof(WeatherSnapshot));
+  if (weatherUpdates == nullptr) {
+    weatherScreen.update({WeatherStatus::RequestFailed});
+  }
+
   stateMutex = xSemaphoreCreateMutex();
   xTaskCreatePinnedToCore(networkWorkerTask, "network_worker",
                           kWorkerStackBytes, nullptr, 1, nullptr, 0);
@@ -340,6 +399,12 @@ void loop() {
   if (githubUpdates != nullptr &&
       xQueueReceive(githubUpdates, &githubSnapshot, 0) == pdTRUE) {
     githubScreen.update(githubSnapshot);
+  }
+
+  WeatherSnapshot weatherSnapshot;
+  if (weatherUpdates != nullptr &&
+      xQueueReceive(weatherUpdates, &weatherSnapshot, 0) == pdTRUE) {
+    weatherScreen.update(weatherSnapshot);
   }
 
   bool hasTrackUpdate = false;
