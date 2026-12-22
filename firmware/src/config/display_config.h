@@ -27,7 +27,7 @@ static_assert(kWidth > kHeight,
 
 // Rotacao LVGL sobre o painel fisico CO5300 (CO5300 nao suporta rotacao 90 em HW).
 // Use LV_DISPLAY_ROTATION_90 ou LV_DISPLAY_ROTATION_270 conforme o lado do cabo USB-C.
-constexpr lv_display_rotation_t kLvglRotation = LV_DISPLAY_ROTATION_90;
+constexpr lv_display_rotation_t kLvglRotation = LV_DISPLAY_ROTATION_270;
 
 // Offsets de janela do painel CO5300 (ajuste se houver deslocamento de borda)
 constexpr int16_t kColOffset1 = 20;
