@@ -1,0 +1,30 @@
+#pragma once
+
+#include <Arduino.h>
+#include <Arduino_GFX_Library.h>
+#include <lvgl.h>
+#include <stdint.h>
+
+class DisplayManager {
+ public:
+  bool begin();
+  void loop();
+  void setBrightness(uint8_t brightness);
+
+  lv_obj_t* addHorizontalTile(uint8_t colIndex);
+  void setActiveTile(lv_obj_t* tile, bool animate = false);
+  lv_display_t* getDisplay() const { return _disp; }
+
+ private:
+  static uint32_t lvglTickCb();
+  static void lvglFlushCb(lv_display_t* disp,
+                          const lv_area_t* area,
+                          uint8_t* pxMap);
+  static void lvglRounderCb(lv_event_t* event);
+
+  Arduino_DataBus* _bus = nullptr;
+  Arduino_CO5300* _gfx = nullptr;
+  lv_display_t* _disp = nullptr;
+  lv_obj_t* _tileview = nullptr;
+  uint8_t* _drawBuf = nullptr;
+};
