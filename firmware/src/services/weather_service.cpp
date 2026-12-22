@@ -137,13 +137,15 @@ WeatherStatus WeatherService::fetchCurrent(WeatherData& data) {
                     heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
 
   WiFiClientSecure client;
-  client.useBuiltinCACertBundle();
-  client.setHandshakeTimeout(5);
-  client.setTimeout(6);
+  client.setInsecure();
+  client.setHandshakeTimeout(15);
+  client.setTimeout(12);
 
   HTTPClient http;
-  http.setConnectTimeout(5000);
-  http.setTimeout(6000);
+  http.useHTTP10(true);
+  http.setReuse(false);
+  http.setConnectTimeout(10000);
+  http.setTimeout(12000);
   if (!http.begin(client, url)) {
     Serial.printf("[Weather] http.begin() falhou (%lu ms)\n",
                   static_cast<unsigned long>(millis() - startMs));
@@ -176,10 +178,6 @@ WeatherStatus WeatherService::fetchCurrent(WeatherData& data) {
     return WeatherStatus::RequestFailed;
   }
 
-  const String payload = http.getString();
-  http.end();
-  client.stop();
-
   JsonDocument filter;
   filter["current"]["temperature_2m"] = true;
   filter["current"]["relative_humidity_2m"] = true;
@@ -189,8 +187,10 @@ WeatherStatus WeatherService::fetchCurrent(WeatherData& data) {
   filter["current"]["wind_speed_10m"] = true;
 
   JsonDocument json;
-  const DeserializationError err =
-      deserializeJson(json, payload, DeserializationOption::Filter(filter));
+  const DeserializationError err = deserializeJson(
+      json, http.getStream(), DeserializationOption::Filter(filter));
+  http.end();
+  client.stop();
   if (err) {
     Serial.printf("[Weather] Erro no parse JSON (%s) em %lu ms\n", err.c_str(),
                   static_cast<unsigned long>(millis() - startMs));

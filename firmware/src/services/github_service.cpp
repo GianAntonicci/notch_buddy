@@ -32,12 +32,14 @@ GitHubStatus getJson(const String& path, const char* token,
 
   WiFiClientSecure client;
   client.useBuiltinCACertBundle();
-  client.setHandshakeTimeout(5);
-  client.setTimeout(6);
+  client.setHandshakeTimeout(15);
+  client.setTimeout(12);
 
   HTTPClient http;
-  http.setConnectTimeout(5000);
-  http.setTimeout(6000);
+  http.useHTTP10(true);
+  http.setReuse(false);
+  http.setConnectTimeout(10000);
+  http.setTimeout(12000);
   if (!http.begin(client, String(kApiHost) + path)) {
     Serial.printf("[GitHub] http.begin() falhou para %s (%lu ms)\n",
                   path.c_str(), static_cast<unsigned long>(millis() - startMs));
@@ -62,23 +64,20 @@ GitHubStatus getJson(const String& path, const char* token,
 
   if (code == HTTP_CODE_OK) {
     const int expectedSize = http.getSize();
-    const String payload = http.getString();
+    const DeserializationError err = deserializeJson(
+        json, http.getStream(), DeserializationOption::Filter(filter));
     http.end();
     client.stop();
 
-    const DeserializationError err = deserializeJson(
-        json, payload, DeserializationOption::Filter(filter));
     const uint32_t totalMs = millis() - startMs;
     if (err) {
       Serial.printf(
-          "[GitHub] HTTP 200 mas erro no JSON (%s) | len=%u expected=%d em %lu ms\n",
-          err.c_str(), static_cast<unsigned>(payload.length()), expectedSize,
-          static_cast<unsigned long>(totalMs));
+          "[GitHub] HTTP 200 mas erro no JSON (%s) | expected=%d em %lu ms\n",
+          err.c_str(), expectedSize, static_cast<unsigned long>(totalMs));
       return GitHubStatus::RequestFailed;
     }
-    Serial.printf("[GitHub] HTTP 200 OK (%u bytes) em %lu ms\n",
-                  static_cast<unsigned>(payload.length()),
-                  static_cast<unsigned long>(totalMs));
+    Serial.printf("[GitHub] HTTP 200 OK (expected=%d) em %lu ms\n",
+                  expectedSize, static_cast<unsigned long>(totalMs));
     return GitHubStatus::Ok;
   } else if (code < 0) {
     char tlsErr[128] = {};
