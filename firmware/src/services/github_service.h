@@ -13,6 +13,8 @@ enum class GitHubStatus : uint8_t {
   RequestFailed,
 };
 
+const char* githubStatusToString(GitHubStatus status);
+
 struct GitHubProfile {
   char login[40] = {};
   char name[256] = {};

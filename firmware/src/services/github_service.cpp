@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
+#include <esp_heap_caps.h>
 #include <time.h>
 
 namespace {
@@ -22,6 +23,13 @@ bool validLogin(const char* login) {
 GitHubStatus getJson(const String& path, const char* token,
                      const JsonDocument& filter, JsonDocument& json,
                      uint32_t& retryMs) {
+  const uint32_t startMs = millis();
+  Serial.printf("[GitHub] GET %s (heap=%lu, internal=%lu)\n",
+                path.c_str(),
+                static_cast<unsigned long>(ESP.getFreeHeap()),
+                static_cast<unsigned long>(
+                    heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
+
   WiFiClientSecure client;
   client.useBuiltinCACertBundle();
   client.setHandshakeTimeout(5);
@@ -32,6 +40,8 @@ GitHubStatus getJson(const String& path, const char* token,
   http.setConnectTimeout(4000);
   http.setTimeout(4000);
   if (!http.begin(client, String(kApiHost) + path)) {
+    Serial.printf("[GitHub] http.begin() falhou para %s (%lu ms)\n",
+                  path.c_str(), static_cast<unsigned long>(millis() - startMs));
     return GitHubStatus::RequestFailed;
   }
 
@@ -46,12 +56,41 @@ GitHubStatus getJson(const String& path, const char* token,
   }
 
   const int code = http.GET();
+  const uint32_t elapsedMs = millis() - startMs;
+
   if (code == HTTP_CODE_OK) {
-    return deserializeJson(json, http.getStream(),
-                           DeserializationOption::Filter(filter))
-               ? GitHubStatus::RequestFailed
-               : GitHubStatus::Ok;
+    const DeserializationError err = deserializeJson(
+        json, http.getStream(), DeserializationOption::Filter(filter));
+    const uint32_t totalMs = millis() - startMs;
+    if (err) {
+      Serial.printf("[GitHub] HTTP 200 mas erro no JSON (%s) em %lu ms\n",
+                    err.c_str(), static_cast<unsigned long>(totalMs));
+      return GitHubStatus::RequestFailed;
+    }
+    Serial.printf("[GitHub] HTTP 200 OK em %lu ms\n",
+                  static_cast<unsigned long>(totalMs));
+    return GitHubStatus::Ok;
   }
+
+  if (code < 0) {
+    char tlsErr[128] = {};
+    const int tlsCode = client.lastError(tlsErr, sizeof(tlsErr));
+    Serial.printf(
+        "[GitHub] Erro HTTP %d (%s) em %lu ms | TLS err=%d (%s)\n",
+        code, HTTPClient::errorToString(code).c_str(),
+        static_cast<unsigned long>(elapsedMs), tlsCode,
+        tlsErr[0] ? tlsErr : "nenhum");
+    return GitHubStatus::RequestFailed;
+  }
+
+  Serial.printf(
+      "[GitHub] HTTP %d em %lu ms | RateLimit-Remaining=%s | Retry-After=%s\n",
+      code, static_cast<unsigned long>(elapsedMs),
+      http.hasHeader("X-RateLimit-Remaining")
+          ? http.header("X-RateLimit-Remaining").c_str()
+          : "-",
+      http.hasHeader("Retry-After") ? http.header("Retry-After").c_str() : "-");
+
   if (code == 429 || (code == HTTP_CODE_FORBIDDEN &&
                      (http.hasHeader("Retry-After") ||
                       http.header("X-RateLimit-Remaining") == "0"))) {
@@ -83,6 +122,8 @@ GitHubStatus getCount(const String& query, const char* token,
   }
   if (!json["total_count"].is<uint32_t>() ||
       !json["incomplete_results"].is<bool>()) {
+    Serial.println(
+        "[GitHub] Resposta de contagem sem total_count/incomplete_results.");
     return GitHubStatus::RequestFailed;
   }
   count = json["total_count"].as<uint32_t>();
@@ -91,6 +132,28 @@ GitHubStatus getCount(const String& query, const char* token,
 }
 
 }  // namespace
+
+const char* githubStatusToString(GitHubStatus status) {
+  switch (status) {
+    case GitHubStatus::Loading:
+      return "LOADING";
+    case GitHubStatus::Ok:
+      return "OK";
+    case GitHubStatus::Offline:
+      return "OFFLINE";
+    case GitHubStatus::NotConfigured:
+      return "NOT_CONFIGURED";
+    case GitHubStatus::ProfileNotFound:
+      return "PROFILE_NOT_FOUND";
+    case GitHubStatus::AuthFailed:
+      return "AUTH_FAILED";
+    case GitHubStatus::RateLimited:
+      return "RATE_LIMITED";
+    case GitHubStatus::RequestFailed:
+      return "REQUEST_FAILED";
+  }
+  return "UNKNOWN";
+}
 
 GitHubService::GitHubService(const char* username, const char* token)
     : _username(username), _token(token) {}
@@ -103,8 +166,13 @@ GitHubStatus GitHubService::fetchProfile(GitHubProfile& profile) {
   _retryIntervalMs = 0;
   const time_t now = time(nullptr);
   if (now < kFirstValidTime) {
+    Serial.printf("[GitHub] Aguardando sincronizacao NTP (epoch=%ld)\n",
+                  static_cast<long>(now));
     return GitHubStatus::Loading;
   }
+
+  Serial.printf("[GitHub] Consultando perfil '%s' (token=%s)\n",
+                _username, (*_token ? "configurado" : "vazio"));
 
   JsonDocument filter;
   filter["login"] = true;
@@ -118,6 +186,7 @@ GitHubStatus GitHubService::fetchProfile(GitHubProfile& profile) {
   }
   const char* login = json["login"] | "";
   if (!validLogin(login) || !json["public_repos"].is<uint32_t>()) {
+    Serial.println("[GitHub] Resposta de /users sem login ou public_repos validos.");
     return GitHubStatus::RequestFailed;
   }
 
@@ -147,6 +216,11 @@ GitHubStatus GitHubService::fetchProfile(GitHubProfile& profile) {
                     updated.openPullRequests, updated.pullRequestsIncomplete);
   if (status == GitHubStatus::Ok) {
     profile = updated;
+    Serial.printf(
+        "[GitHub] Perfil atualizado: @%s | repos=%lu | commits30d=%lu | PRs=%lu\n",
+        profile.login, static_cast<unsigned long>(profile.publicRepos),
+        static_cast<unsigned long>(profile.recentCommits),
+        static_cast<unsigned long>(profile.openPullRequests));
   }
   return status;
 }

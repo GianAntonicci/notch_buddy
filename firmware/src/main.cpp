@@ -57,9 +57,11 @@ void githubWorkerTask(void* /*param*/) {
       }
     } else if (now - lastAttemptMs >= intervalMs) {
       if (!clockStarted) {
+        Serial.println("[GitHub] Iniciando sincronizacao NTP...");
         configTime(0, 0, "pool.ntp.org", "time.google.com");
         clockStarted = true;
       }
+      const uint32_t attemptStartMs = millis();
       snapshot.status = github.fetchProfile(snapshot.profile);
       lastAttemptMs = millis();
       intervalMs = kGitHubRetryIntervalMs;
@@ -71,6 +73,10 @@ void githubWorkerTask(void* /*param*/) {
       } else if (snapshot.status == GitHubStatus::Loading) {
         intervalMs = 5000;
       }
+      Serial.printf("[GitHub] Status: %s (%lu ms) | proxima tentativa em %lu s\n",
+                    githubStatusToString(snapshot.status),
+                    static_cast<unsigned long>(lastAttemptMs - attemptStartMs),
+                    static_cast<unsigned long>(intervalMs / 1000UL));
       xQueueOverwrite(githubUpdates, &snapshot);
     }
     vTaskDelay(pdMS_TO_TICKS(500));
