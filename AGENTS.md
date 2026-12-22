@@ -8,13 +8,15 @@ Instruções obrigatórias para agentes de IA que atuarem neste repositório.
 
 ## Hardware & Stack
 
-- **Placa:** ESP32-S3 com tela Touch AMOLED 1.64" (resolução retangular vertical; manter constantes de dimensão centralizadas em header de configuração).
+- **Placa:** ESP32-S3 com tela Touch AMOLED 1.64" (**modo retrato / vertical, `280x456` pixels**; manter constantes de dimensão centralizadas em header de configuração).
 - **Framework sugerido:** PlatformIO (Arduino ou ESP-IDF).
 - **Interface Gráfica:** LVGL (uso de *Tileview* ou gerenciamento equivalente de telas para suporte nativo a swipe horizontal e animações suaves em AMOLED).
 - **Conectividade:** Wi-Fi (STA) para consumo de APIs REST via HTTPS.
 - **Segurança/Credenciais:** Nunca commitar tokens, chaves de API, `client_secret` ou senhas de Wi-Fi. Usar `secrets.h` (ou equivalente) listado no `.gitignore`, mantendo um `secrets.example.h` versionado.
 
 ## Arquitetura de Telas & Navegação
+
+- **Orientação obrigatória:** **Todas as telas devem ser projetadas e renderizadas em modo retrato (vertical, `280x456`).**
 
 O usuário navega arrastando o dedo **para a esquerda** para avançar de uma tela para a outra (fluxo em carrossel ou sequencial com retorno à primeira tela):
 
