@@ -33,10 +33,9 @@ GitHubStatus getJson(const String& path, const char* token,
   WiFiClientSecure client;
   client.useBuiltinCACertBundle();
   client.setHandshakeTimeout(5);
+  client.setTimeout(6);
 
   HTTPClient http;
-  // HTTP/1.0 lets ArduinoJson read the body directly without chunk framing.
-  http.useHTTP10(true);
   http.setConnectTimeout(5000);
   http.setTimeout(6000);
   if (!http.begin(client, String(kApiHost) + path)) {
@@ -62,18 +61,25 @@ GitHubStatus getJson(const String& path, const char* token,
   GitHubStatus result = GitHubStatus::RequestFailed;
 
   if (code == HTTP_CODE_OK) {
+    const int expectedSize = http.getSize();
+    const String payload = http.getString();
+    http.end();
+    client.stop();
+
     const DeserializationError err = deserializeJson(
-        json, http.getStream(), DeserializationOption::Filter(filter));
+        json, payload, DeserializationOption::Filter(filter));
     const uint32_t totalMs = millis() - startMs;
     if (err) {
-      Serial.printf("[GitHub] HTTP 200 mas erro no JSON (%s) em %lu ms\n",
-                    err.c_str(), static_cast<unsigned long>(totalMs));
-      result = GitHubStatus::RequestFailed;
-    } else {
-      Serial.printf("[GitHub] HTTP 200 OK em %lu ms\n",
-                    static_cast<unsigned long>(totalMs));
-      result = GitHubStatus::Ok;
+      Serial.printf(
+          "[GitHub] HTTP 200 mas erro no JSON (%s) | len=%u expected=%d em %lu ms\n",
+          err.c_str(), static_cast<unsigned>(payload.length()), expectedSize,
+          static_cast<unsigned long>(totalMs));
+      return GitHubStatus::RequestFailed;
     }
+    Serial.printf("[GitHub] HTTP 200 OK (%u bytes) em %lu ms\n",
+                  static_cast<unsigned>(payload.length()),
+                  static_cast<unsigned long>(totalMs));
+    return GitHubStatus::Ok;
   } else if (code < 0) {
     char tlsErr[128] = {};
     const int tlsCode = client.lastError(tlsErr, sizeof(tlsErr));

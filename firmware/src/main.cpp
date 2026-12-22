@@ -8,6 +8,7 @@
 
 #include "config/display_config.h"
 #include "display/display_manager.h"
+#include "screens/clock_screen.h"
 #include "screens/github_screen.h"
 #include "screens/spotify_screen.h"
 #include "secrets.h"
@@ -21,12 +22,14 @@ constexpr uint32_t kWifiReconnectIntervalMs = 10000;
 constexpr uint32_t kWorkerStackBytes = 12288;
 constexpr uint32_t kGitHubPollIntervalMs = 5 * 60 * 1000;
 constexpr uint32_t kGitHubRetryIntervalMs = 60 * 1000;
+constexpr long kGmtOffsetSec = -3L * 3600L;  // BRT (UTC-3)
 
 DisplayManager display;
 SpotifyScreen spotifyScreen;
 SpotifyService spotify;
 GitHubScreen githubScreen;
 GitHubService github(GITHUB_USERNAME, GITHUB_TOKEN);
+ClockScreen clockScreen;
 QueueHandle_t githubUpdates = nullptr;
 
 struct SharedSpotifyState {
@@ -216,9 +219,9 @@ void networkWorkerTask(void* /*param*/) {
       Serial.printf("[Wi-Fi] Conectado! IP: %s | RSSI: %d dBm\n",
                     WiFi.localIP().toString().c_str(),
                     WiFi.RSSI());
-      if (githubEnabled && !ntpStarted) {
-        Serial.println("[GitHub] Iniciando sincronizacao NTP...");
-        configTime(0, 0, "pool.ntp.org", "time.google.com");
+      if (!ntpStarted) {
+        Serial.println("[NTP] Iniciando sincronizacao NTP (UTC-3)...");
+        configTime(kGmtOffsetSec, 0, "pool.ntp.org", "time.google.com");
         ntpStarted = true;
       }
     }
@@ -306,6 +309,7 @@ void setup() {
       display.setActiveTile(spotifyTile, false);
     }
     githubScreen.create(display.addHorizontalTile(1));
+    clockScreen.create(display.addHorizontalTile(2));
   }
 
   WiFi.mode(WIFI_STA);
@@ -385,5 +389,6 @@ void loop() {
   }
 
   spotifyScreen.tick(nowMs);
+  clockScreen.tick(nowMs);
   display.loop();
 }
