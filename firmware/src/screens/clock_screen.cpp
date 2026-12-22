@@ -20,6 +20,12 @@ constexpr const char* kWeekdays[7] = {
     "Quinta-feira",  "Sexta-feira",   "Sabado",
 };
 
+constexpr const char* kMonths[12] = {
+    "Janeiro",  "Fevereiro", "Marco",    "Abril",
+    "Maio",     "Junho",     "Julho",    "Agosto",
+    "Setembro", "Outubro",   "Novembro", "Dezembro",
+};
+
 lv_obj_t* addLabel(lv_obj_t* parent, const char* text, const lv_font_t* font,
                    uint32_t color, int32_t x, int32_t y) {
   lv_obj_t* label = lv_label_create(parent);
@@ -66,6 +72,7 @@ void ClockScreen::create(lv_obj_t* parent) {
                            kMargin, 110);
 
   _dayLabel = addInfoCard(parent, 0, "Dia", &lv_font_montserrat_22);
+  _monthLabel = addInfoCard(parent, 1, "Mes", &lv_font_montserrat_16);
 
   lv_obj_t* back = addLabel(parent, LV_SYMBOL_LEFT " GitHub",
                             &lv_font_montserrat_12, kMuted, 0, 0);
@@ -116,5 +123,9 @@ void ClockScreen::updateDateTime(const struct tm& localTime) {
   }
   if (_dayLabel != nullptr) {
     lv_label_set_text_fmt(_dayLabel, "%02d", localTime.tm_mday);
+  }
+  if (_monthLabel != nullptr && localTime.tm_mon >= 0 &&
+      localTime.tm_mon < 12) {
+    lv_label_set_text(_monthLabel, kMonths[localTime.tm_mon]);
   }
 }
