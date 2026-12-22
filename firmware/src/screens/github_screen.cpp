@@ -2,6 +2,7 @@
 
 #include <initializer_list>
 
+#include "assets/github_icon.h"
 #include "config/display_config.h"
 
 namespace {
@@ -11,6 +12,9 @@ constexpr uint32_t kMuted = 0x9AA8B6;
 constexpr uint32_t kAccent = 0x7EC4FF;
 constexpr int32_t kMargin = 24;
 constexpr int32_t kContentWidth = display_config::kWidth - 2 * kMargin;
+constexpr int32_t kHeaderIconGap = 16;
+constexpr int32_t kHeaderTextWidth =
+    kContentWidth - assets::kGitHubIconWidth - kHeaderIconGap;
 constexpr int32_t kGap = 9;
 constexpr int32_t kCardWidth = (kContentWidth - 2 * kGap) / 3;
 
@@ -69,9 +73,13 @@ void GitHubScreen::create(lv_obj_t* parent) {
                    kMargin, 53);
   _login = addLabel(parent, "", &lv_font_montserrat_14, kMuted, kMargin, 88);
   for (lv_obj_t* label : {_name, _login}) {
-    lv_obj_set_width(label, kContentWidth);
+    lv_obj_set_width(label, kHeaderTextWidth);
     lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
   }
+
+  lv_obj_t* logo = lv_image_create(parent);
+  lv_image_set_src(logo, &assets::kGitHubIcon);
+  lv_obj_align(logo, LV_ALIGN_TOP_RIGHT, -kMargin, 34);
 
   _commits = addMetric(parent, 0, "Commits", "Ultimos 30 dias");
   _pullRequests = addMetric(parent, 1, "PRs abertos", "Autoria do perfil");
