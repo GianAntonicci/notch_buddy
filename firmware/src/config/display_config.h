@@ -13,14 +13,18 @@
 
 namespace display_config {
 
+// Modo retrato obrigatorio para todas as telas (280x456)
 constexpr uint16_t kWidth = 280;
 constexpr uint16_t kHeight = 456;
+static_assert(kHeight > kWidth,
+              "Display must remain configured in portrait mode (280x456)");
 
 // Offsets de janela do painel CO5300 280x456 (ajuste se houver deslocamento lateral)
 constexpr int16_t kColOffset1 = 20;
 constexpr int16_t kRowOffset1 = 0;
 constexpr int16_t kColOffset2 = 0;
 constexpr int16_t kRowOffset2 = 0;
+// 0 = retrato padrao (280x456); use 2 apenas se quiser inverter 180 graus em retrato
 constexpr uint8_t kRotation = 0;
 constexpr uint8_t kDefaultBrightness = 220;
 

@@ -56,6 +56,7 @@ bool DisplayManager::begin() {
   }
 
   lv_display_set_user_data(_disp, this);
+  lv_display_set_rotation(_disp, LV_DISPLAY_ROTATION_0);
   lv_display_set_color_format(_disp, LV_COLOR_FORMAT_RGB565);
   lv_display_set_buffers(_disp, _drawBuf, nullptr, drawBufBytes,
                          LV_DISPLAY_RENDER_MODE_PARTIAL);
