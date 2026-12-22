@@ -1,6 +1,15 @@
 .vscode
 .DS_Store
 .env
+server/chatgpt/.env
+server/chatgpt/data/
+server/chatgpt/.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.db
+*.db-wal
+*.db-shm
 .pio/
 firmware/.pio/
 include/secrets.h
