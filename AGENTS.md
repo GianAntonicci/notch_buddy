@@ -8,7 +8,7 @@ Instruções obrigatórias para agentes de IA que atuarem neste repositório.
 
 ## Hardware & Stack
 
-- **Placa:** ESP32-S3 com tela Touch AMOLED 1.64" (**modo retrato / vertical, `280x456` pixels**; manter constantes de dimensão centralizadas em header de configuração).
+- **Placa:** ESP32-S3 com tela Touch AMOLED 1.64" (**modo paisagem / horizontal, `456x280` pixels**; painel físico `280x456` rotacionado para paisagem; manter constantes de dimensão centralizadas em header de configuração).
 - **Framework sugerido:** PlatformIO (Arduino ou ESP-IDF).
 - **Interface Gráfica:** LVGL (uso de *Tileview* ou gerenciamento equivalente de telas para suporte nativo a swipe horizontal e animações suaves em AMOLED).
 - **Conectividade:** Wi-Fi (STA) para consumo de APIs REST via HTTPS.
@@ -16,7 +16,7 @@ Instruções obrigatórias para agentes de IA que atuarem neste repositório.
 
 ## Arquitetura de Telas & Navegação
 
-- **Orientação obrigatória:** **Todas as telas devem ser projetadas e renderizadas em modo retrato (vertical, `280x456`).**
+- **Orientação obrigatória:** **Todas as telas devem ser projetadas e renderizadas em modo paisagem (horizontal, `456x280`).**
 
 O usuário navega arrastando o dedo **para a esquerda** para avançar de uma tela para a outra (fluxo em carrossel ou sequencial com retorno à primeira tela):
 
