@@ -10,3 +10,13 @@
 #define GITHUB_USERNAME       "SEU_GITHUB_USERNAME"
 #define GITHUB_TOKEN          ""  // Opcional para dados públicos.
 
+// Servidor intermediário local do monitor ChatGPT Plus / Codex (HTTPS)
+#define CHATGPT_SERVER_HOST       "192.168.1.100"
+#define CHATGPT_SERVER_PORT       8443
+#define CHATGPT_SERVER_TOKEN      "SEU_TOKEN_DO_SERVIDOR_LOCAL"
+#define CHATGPT_SERVER_POLL_MS    60000
+#define CHATGPT_SERVER_TIMEOUT_MS 10000
+// Certificado CA raiz em PEM (ex.: mkcert rootCA.pem) para validar HTTPS local.
+// Deixe vazio para usar o bundle de CAs embutido no ESP32 (ex.: domínio com Let's Encrypt).
+#define CHATGPT_SERVER_CA_CERT    ""
+
