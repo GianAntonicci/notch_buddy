@@ -1,9 +1,11 @@
 #pragma once
 
+#include <lvgl.h>
+#include <stddef.h>
 #include <stdint.h>
 
 // ============================================================================
-// Waveshare ESP32-S3-Touch-AMOLED-1.64 (280x456, CO5300 QSPI + FT3168 I2C)
+// Waveshare ESP32-S3-Touch-AMOLED-1.64 (Painel fisico 280x456 -> Paisagem 456x280)
 // ============================================================================
 // Defina 1 para revisao de placa V1.1 (serigrafia na lateral direita: CS=46)
 // Defina 0 para revisao de placa V1.0 (serigrafia no topo: CS=9)
@@ -13,19 +15,26 @@
 
 namespace display_config {
 
-// Modo retrato obrigatorio para todas as telas (280x456)
-constexpr uint16_t kWidth = 280;
-constexpr uint16_t kHeight = 456;
-static_assert(kHeight > kWidth,
-              "Display must remain configured in portrait mode (280x456)");
+// Dimensoes fisicas nativas do controlador CO5300
+constexpr uint16_t kPhysicalWidth = 280;
+constexpr uint16_t kPhysicalHeight = 456;
 
-// Offsets de janela do painel CO5300 280x456 (ajuste se houver deslocamento lateral)
+// Modo paisagem obrigatorio para todas as telas (456x280)
+constexpr uint16_t kWidth = 456;
+constexpr uint16_t kHeight = 280;
+static_assert(kWidth > kHeight,
+              "Display must remain configured in landscape mode (456x280)");
+
+// Rotacao LVGL sobre o painel fisico CO5300 (CO5300 nao suporta rotacao 90 em HW).
+// Use LV_DISPLAY_ROTATION_90 ou LV_DISPLAY_ROTATION_270 conforme o lado do cabo USB-C.
+constexpr lv_display_rotation_t kLvglRotation = LV_DISPLAY_ROTATION_90;
+
+// Offsets de janela do painel CO5300 (ajuste se houver deslocamento de borda)
 constexpr int16_t kColOffset1 = 20;
 constexpr int16_t kRowOffset1 = 0;
 constexpr int16_t kColOffset2 = 0;
 constexpr int16_t kRowOffset2 = 0;
-// 0 = retrato padrao (280x456); use 2 apenas se quiser inverter 180 graus em retrato
-constexpr uint8_t kRotation = 0;
+constexpr uint8_t kHardwareRotation = 0;
 constexpr uint8_t kDefaultBrightness = 220;
 
 // Pinos QSPI do display AMOLED (CO5300)
@@ -49,8 +58,8 @@ constexpr int8_t kPinTouchSda = 47;
 constexpr int8_t kPinTouchScl = 48;
 constexpr int8_t kPinTouchInt = 18;
 
-// Dimensao da capa do album na tela do Spotify (quadrada, cabe com folga nos 280px)
-constexpr uint16_t kSpotifyCoverSize = 220;
+// Dimensao da capa do album na tela do Spotify em paisagem (192x192)
+constexpr uint16_t kSpotifyCoverSize = 192;
 constexpr size_t kSpotifyMaxJpegBytes = 96 * 1024;
 
 // Buffer parcial de renderizacao do LVGL (multiplo par de linhas para CO5300)

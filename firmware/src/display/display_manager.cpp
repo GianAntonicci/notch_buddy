@@ -5,6 +5,23 @@
 
 #include "config/display_config.h"
 
+namespace {
+
+uint8_t* allocateDisplayBuffer(size_t bytes) {
+  uint8_t* buf = static_cast<uint8_t*>(
+      heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  if (buf == nullptr) {
+    buf = static_cast<uint8_t*>(
+        heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  }
+  if (buf == nullptr) {
+    buf = static_cast<uint8_t*>(malloc(bytes));
+  }
+  return buf;
+}
+
+}  // namespace
+
 bool DisplayManager::begin() {
   _bus = new Arduino_ESP32QSPI(display_config::kPinCs,
                                display_config::kPinSclk,
@@ -15,9 +32,9 @@ bool DisplayManager::begin() {
 
   _gfx = new Arduino_CO5300(_bus,
                             display_config::kPinReset,
-                            display_config::kRotation,
-                            display_config::kWidth,
-                            display_config::kHeight,
+                            display_config::kHardwareRotation,
+                            display_config::kPhysicalWidth,
+                            display_config::kPhysicalHeight,
                             display_config::kColOffset1,
                             display_config::kRowOffset1,
                             display_config::kColOffset2,
@@ -33,7 +50,9 @@ bool DisplayManager::begin() {
   lv_init();
   lv_tick_set_cb(lvglTickCb);
 
-  _disp = lv_display_create(display_config::kWidth, display_config::kHeight);
+  // Cria o display com a resolucao fisica do painel e rotaciona via LVGL para paisagem (456x280).
+  _disp = lv_display_create(display_config::kPhysicalWidth,
+                            display_config::kPhysicalHeight);
   if (_disp == nullptr) {
     return false;
   }
@@ -42,24 +61,17 @@ bool DisplayManager::begin() {
                               display_config::kLvglBufferLines *
                               sizeof(uint16_t);
 
-  _drawBuf = static_cast<uint8_t*>(
-      heap_caps_malloc(drawBufBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-  if (_drawBuf == nullptr) {
-    _drawBuf = static_cast<uint8_t*>(
-        heap_caps_malloc(drawBufBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  }
-  if (_drawBuf == nullptr) {
-    _drawBuf = static_cast<uint8_t*>(malloc(drawBufBytes));
-  }
-  if (_drawBuf == nullptr) {
+  _drawBuf = allocateDisplayBuffer(drawBufBytes);
+  _rotBuf = allocateDisplayBuffer(drawBufBytes);
+  if (_drawBuf == nullptr || _rotBuf == nullptr) {
     return false;
   }
 
   lv_display_set_user_data(_disp, this);
-  lv_display_set_rotation(_disp, LV_DISPLAY_ROTATION_0);
   lv_display_set_color_format(_disp, LV_COLOR_FORMAT_RGB565);
   lv_display_set_buffers(_disp, _drawBuf, nullptr, drawBufBytes,
                          LV_DISPLAY_RENDER_MODE_PARTIAL);
+  lv_display_set_rotation(_disp, display_config::kLvglRotation);
   lv_display_set_flush_cb(_disp, lvglFlushCb);
   lv_display_add_event_cb(_disp, lvglRounderCb, LV_EVENT_INVALIDATE_AREA,
                           nullptr);
@@ -119,11 +131,31 @@ void DisplayManager::lvglFlushCb(lv_display_t* disp,
                                  uint8_t* pxMap) {
   auto* self = static_cast<DisplayManager*>(lv_display_get_user_data(disp));
   if (self != nullptr && self->_gfx != nullptr) {
-    const uint32_t width = static_cast<uint32_t>(lv_area_get_width(area));
-    const uint32_t height = static_cast<uint32_t>(lv_area_get_height(area));
-    self->_gfx->draw16bitRGBBitmap(area->x1, area->y1,
-                                   reinterpret_cast<uint16_t*>(pxMap),
-                                   width, height);
+    const int32_t srcW = lv_area_get_width(area);
+    const int32_t srcH = lv_area_get_height(area);
+    const lv_display_rotation_t rotation = lv_display_get_rotation(disp);
+
+    if (rotation == LV_DISPLAY_ROTATION_0) {
+      self->_gfx->draw16bitRGBBitmap(area->x1, area->y1,
+                                     reinterpret_cast<uint16_t*>(pxMap),
+                                     static_cast<uint32_t>(srcW),
+                                     static_cast<uint32_t>(srcH));
+    } else if (self->_rotBuf != nullptr) {
+      lv_area_t rotArea = *area;
+      lv_display_rotate_area(disp, &rotArea);
+      const int32_t dstW = lv_area_get_width(&rotArea);
+      const int32_t dstH = lv_area_get_height(&rotArea);
+
+      lv_draw_rotate(pxMap, self->_rotBuf, srcW, srcH,
+                     srcW * static_cast<int32_t>(sizeof(uint16_t)),
+                     dstW * static_cast<int32_t>(sizeof(uint16_t)),
+                     rotation, LV_COLOR_FORMAT_RGB565);
+
+      self->_gfx->draw16bitRGBBitmap(rotArea.x1, rotArea.y1,
+                                     reinterpret_cast<uint16_t*>(self->_rotBuf),
+                                     static_cast<uint32_t>(dstW),
+                                     static_cast<uint32_t>(dstH));
+    }
   }
   lv_display_flush_ready(disp);
 }
@@ -135,6 +167,8 @@ void DisplayManager::lvglRounderCb(lv_event_t* event) {
   }
 
   // O controlador CO5300 exige janelas alinhadas a coordenadas pares.
+  // Como 456 e 280 sao pares, manter x1/y1 pares e x2/y2 impares preserva
+  // o alinhamento tambem apos a rotacao 90/270 para o painel fisico 280x456.
   area->x1 &= ~1;
   area->y1 &= ~1;
   area->x2 |= 1;

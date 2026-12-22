@@ -27,4 +27,5 @@ class DisplayManager {
   lv_display_t* _disp = nullptr;
   lv_obj_t* _tileview = nullptr;
   uint8_t* _drawBuf = nullptr;
+  uint8_t* _rotBuf = nullptr;
 };
