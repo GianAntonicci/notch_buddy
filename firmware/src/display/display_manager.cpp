@@ -116,6 +116,11 @@ bool DisplayManager::begin() {
 
   lv_tileview_set_tile(_rootTileview, _facesRowTile, LV_ANIM_OFF);
 
+  if (display_config::kPinTouchInt >= 0) {
+    pinMode(display_config::kPinTouchInt, INPUT_PULLUP);
+  }
+  _lastTouchMs = millis();
+
   if (Wire.begin(display_config::kPinTouchSda, display_config::kPinTouchScl,
                  400000)) {
     Wire.setTimeOut(5);
@@ -138,6 +143,53 @@ void DisplayManager::setBrightness(uint8_t brightness) {
   if (_gfx != nullptr) {
     _gfx->setBrightness(brightness);
   }
+}
+
+void DisplayManager::sleepDisplay() {
+  if (_gfx == nullptr || _displayAsleep) {
+    return;
+  }
+  _displayAsleep = true;
+  _gfx->setBrightness(0);
+  _gfx->displayOff();
+}
+
+void DisplayManager::wakeDisplay(uint8_t brightness) {
+  if (_gfx == nullptr || !_displayAsleep) {
+    return;
+  }
+  _gfx->displayOn();
+  _gfx->setBrightness(brightness);
+  _displayAsleep = false;
+  _ignoreTouchUntilRelease = true;
+  _lastTouchMs = millis();
+  lv_obj_invalidate(lv_screen_active());
+}
+
+bool DisplayManager::checkTouchWake() {
+  if (!_displayAsleep) {
+    return false;
+  }
+  if (display_config::kPinTouchInt >= 0 &&
+      digitalRead(display_config::kPinTouchInt) == LOW) {
+    _lastTouchMs = millis();
+    return true;
+  }
+
+  constexpr uint8_t kFirstTouchRegister = 0x02;
+  Wire.beginTransmission(display_config::kTouchAddress);
+  Wire.write(kFirstTouchRegister);
+  if (Wire.endTransmission(false) != 0 ||
+      Wire.requestFrom(display_config::kTouchAddress,
+                       static_cast<uint8_t>(1)) != 1) {
+    return false;
+  }
+  const int points = Wire.read() & 0x0F;
+  if (points >= 1) {
+    _lastTouchMs = millis();
+    return true;
+  }
+  return false;
 }
 
 lv_obj_t* DisplayManager::addFaceTile(uint8_t colIndex) {
@@ -239,15 +291,24 @@ void DisplayManager::lvglTouchCb(lv_indev_t* input, lv_indev_data_t* data) {
   const int yLow = Wire.read();
   const int x = ((xHigh & 0x0F) << 8) | xLow;
   const int y = ((yHigh & 0x0F) << 8) | yLow;
+  auto* self = static_cast<DisplayManager*>(lv_indev_get_user_data(input));
+  if (self != nullptr && self->_displayAsleep) {
+    return;
+  }
   // LVGL maps the physical coordinates to the configured landscape rotation.
   if (points == 1 && (xHigh >> 6) != 1 &&
       x < display_config::kPhysicalWidth && y < display_config::kPhysicalHeight) {
+    if (self != nullptr && self->_ignoreTouchUntilRelease) {
+      self->_lastTouchMs = millis();
+      return;
+    }
     data->point = {x, y};
     data->state = LV_INDEV_STATE_PRESSED;
-    if (auto* self =
-            static_cast<DisplayManager*>(lv_indev_get_user_data(input))) {
+    if (self != nullptr) {
       self->_lastTouchMs = millis();
     }
+  } else if (self != nullptr && points == 0) {
+    self->_ignoreTouchUntilRelease = false;
   }
 }
 

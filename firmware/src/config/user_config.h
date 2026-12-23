@@ -47,7 +47,16 @@
 #define WEATHER_LON -46.6333
 #endif
 #ifndef DISPLAY_BRIGHTNESS
-#define DISPLAY_BRIGHTNESS 220
+#define DISPLAY_BRIGHTNESS 120
+#endif
+#ifndef DISPLAY_DIM_BRIGHTNESS
+#define DISPLAY_DIM_BRIGHTNESS 30
+#endif
+#ifndef DISPLAY_DIM_TIMEOUT_MS
+#define DISPLAY_DIM_TIMEOUT_MS 60000UL
+#endif
+#ifndef DISPLAY_SLEEP_TIMEOUT_MS
+#define DISPLAY_SLEEP_TIMEOUT_MS 180000UL
 #endif
 
 namespace user_config {
@@ -73,5 +82,11 @@ constexpr double kWeatherLat = WEATHER_LAT;
 constexpr double kWeatherLon = WEATHER_LON;
 constexpr uint8_t kDisplayBrightness =
     static_cast<uint8_t>(DISPLAY_BRIGHTNESS);
+constexpr uint8_t kDisplayDimBrightness =
+    static_cast<uint8_t>(DISPLAY_DIM_BRIGHTNESS);
+constexpr uint32_t kDisplayDimTimeoutMs =
+    static_cast<uint32_t>(DISPLAY_DIM_TIMEOUT_MS);
+constexpr uint32_t kDisplaySleepTimeoutMs =
+    static_cast<uint32_t>(DISPLAY_SLEEP_TIMEOUT_MS);
 
 }  // namespace user_config

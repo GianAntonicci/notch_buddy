@@ -10,6 +10,10 @@ class DisplayManager {
   bool begin();
   void loop();
   void setBrightness(uint8_t brightness);
+  void sleepDisplay();
+  void wakeDisplay(uint8_t brightness);
+  bool isDisplayAsleep() const { return _displayAsleep; }
+  bool checkTouchWake();
 
   lv_obj_t* addFaceTile(uint8_t colIndex);
   void setActiveFaceTile(lv_obj_t* tile, bool animate = false);
@@ -43,4 +47,6 @@ class DisplayManager {
   uint8_t* _drawBuf = nullptr;
   uint8_t* _rotBuf = nullptr;
   uint32_t _lastTouchMs = 0;
+  bool _displayAsleep = false;
+  bool _ignoreTouchUntilRelease = false;
 };

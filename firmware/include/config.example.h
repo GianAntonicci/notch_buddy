@@ -29,5 +29,9 @@
 // #define WEATHER_LAT     -23.5505   // Sao Paulo
 // #define WEATHER_LON     -46.6333   // Sao Paulo
 
-// ── Brilho do display AMOLED (10 a 255) ─────────────────────
-// #define DISPLAY_BRIGHTNESS 220
+// ── Brilho e economia de energia (AMOLED) ───────────────────
+// Brilho ativo e reduzido (10 a 255). Timeouts em ms (0 = desativado).
+// #define DISPLAY_BRIGHTNESS       120
+// #define DISPLAY_DIM_BRIGHTNESS   30
+// #define DISPLAY_DIM_TIMEOUT_MS   60000UL   // 1 min sem toque -> escurece
+// #define DISPLAY_SLEEP_TIMEOUT_MS 180000UL  // 3 min sem toque -> apaga tela

@@ -64,9 +64,17 @@ constexpr uint8_t kMaxAppTileCount = 6;
 lv_obj_t* appTiles[kMaxAppTileCount] = {};
 lv_obj_t* spotifyTile = nullptr;
 std::atomic<bool> spotifyScreenActive{false};
+std::atomic<bool> displayAsleep{false};
 uint8_t activeAppCount = 0;
 uint32_t lastAutoRotateMs = 0;
 uint32_t lastObservedTouchMs = 0;
+
+enum class DisplayPowerState : uint8_t {
+  Active,
+  Dimmed,
+  Asleep,
+};
+DisplayPowerState displayPowerState = DisplayPowerState::Active;
 ChatGPTSnapshot latestChatGPTState;
 AntigravitySnapshot latestAntigravityState;
 
@@ -238,6 +246,11 @@ void networkWorkerTask(void* /*param*/) {
   bool ntpStarted = false;
 
   for (;;) {
+    if (displayAsleep.load(std::memory_order_relaxed)) {
+      vTaskDelay(pdMS_TO_TICKS(500));
+      continue;
+    }
+
     const uint32_t nowMs = millis();
     const bool isConnected = (WiFi.status() == WL_CONNECTED);
 
@@ -517,6 +530,7 @@ void setup() {
       display.showAppsRow(false);
     }
     updateSpotifyActiveState();
+    lastObservedTouchMs = display.lastTouchMs();
     lastAutoRotateMs = millis();
   }
 
@@ -576,6 +590,20 @@ void setup() {
 }
 
 void loop() {
+  if (displayPowerState == DisplayPowerState::Asleep) {
+    if (display.checkTouchWake()) {
+      display.wakeDisplay(user_config::kDisplayBrightness);
+      displayPowerState = DisplayPowerState::Active;
+      displayAsleep.store(false, std::memory_order_relaxed);
+      lastObservedTouchMs = display.lastTouchMs();
+      lastAutoRotateMs = millis();
+      Serial.println("[Power] Display acordado por toque.");
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(50));
+      return;
+    }
+  }
+
   const uint32_t nowMs = millis();
 
   GitHubSnapshot githubSnapshot;
@@ -654,6 +682,26 @@ void loop() {
   if (touchMs != lastObservedTouchMs) {
     lastObservedTouchMs = touchMs;
     lastAutoRotateMs = nowMs;
+    if (displayPowerState == DisplayPowerState::Dimmed) {
+      display.setBrightness(user_config::kDisplayBrightness);
+      displayPowerState = DisplayPowerState::Active;
+    }
+  } else {
+    const uint32_t idleMs = nowMs - touchMs;
+    if (user_config::kDisplaySleepTimeoutMs > 0 &&
+        idleMs >= user_config::kDisplaySleepTimeoutMs) {
+      display.sleepDisplay();
+      displayPowerState = DisplayPowerState::Asleep;
+      displayAsleep.store(true, std::memory_order_relaxed);
+      Serial.println("[Power] Display em sleep por inatividade.");
+      return;
+    }
+    if (displayPowerState == DisplayPowerState::Active &&
+        user_config::kDisplayDimTimeoutMs > 0 &&
+        idleMs >= user_config::kDisplayDimTimeoutMs) {
+      display.setBrightness(user_config::kDisplayDimBrightness);
+      displayPowerState = DisplayPowerState::Dimmed;
+    }
   }
 
   if (kAutoRotateIntervalMs > 0 &&
