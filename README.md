@@ -55,7 +55,7 @@ A interface usa um `lv_tileview` 2D com controle por toque capacitivo:
 
 - **Arrastar para o lado:** alterna entre os 8 rostos animados (na linha superior) ou entre **Spotify → GitHub → Relógio → Clima → ChatGPT → Antigravity** (na linha de apps).
 - **Arrastar para baixo / cima:** alterna entre a linha de **Rostos** e a linha de **Apps** a partir de qualquer tela.
-- **Rotação automática:** a cada **5 segundos** (configurável em `kAutoRotateIntervalMs` em `firmware/src/main.cpp`), o display percorre o ciclo completo:
+- **Rotação automática:** a cada **30 segundos** (configurável via `AUTO_ROTATE_INTERVAL_MS` em `firmware/include/config.h`), o display percorre o ciclo completo:
   ```text
   Rosto (expressão A) → Spotify → GitHub → Relógio → Clima → ChatGPT → Antigravity → Rosto (expressão B) → ...
   ```
