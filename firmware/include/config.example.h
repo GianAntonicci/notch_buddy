@@ -22,7 +22,7 @@
 
 // ── Rotacao automatica ──────────────────────────────────────
 // Tempo em milissegundos entre trocas automaticas de tela (0 = desativada).
-// #define AUTO_ROTATE_INTERVAL_MS 5000UL
+// #define AUTO_ROTATE_INTERVAL_MS 30000UL
 
 // ── Fuso horario e Clima ────────────────────────────────────
 // #define TZ_OFFSET_HOURS -3L        // BRT (UTC-3)
