@@ -6,21 +6,28 @@
 #include <freertos/task.h>
 #include <stdlib.h>
 
+#include "config/antigravity_config.h"
+#include "config/chatgpt_config.h"
 #include "config/display_config.h"
+#include "config/user_config.h"
 #include "display/display_manager.h"
+#include "screens/antigravity_screen.h"
+#include "screens/chatgpt_screen.h"
 #include "screens/clock_screen.h"
 #include "screens/face_screen.h"
 #include "screens/github_screen.h"
 #include "screens/spotify_screen.h"
 #include "screens/weather_screen.h"
 #include "secrets.h"
+#include "services/antigravity_service.h"
+#include "services/chatgpt_service.h"
 #include "services/spotify_service.h"
 #include "services/weather_service.h"
 
 namespace {
 
 constexpr uint32_t kSpotifyPollIntervalMs = 5000;
-constexpr uint32_t kAutoRotateIntervalMs = 5000;
+constexpr uint32_t kAutoRotateIntervalMs = user_config::kAutoRotateIntervalMs;
 constexpr uint32_t kWifiLogIntervalMs = 2000;
 constexpr uint32_t kWifiReconnectIntervalMs = 10000;
 constexpr uint32_t kWorkerStackBytes = 12288;
@@ -30,9 +37,9 @@ constexpr uint32_t kGitHubInitialRetryIntervalMs = 10 * 1000;
 constexpr uint32_t kWeatherPollIntervalMs = 10 * 60 * 1000;
 constexpr uint32_t kWeatherRetryIntervalMs = 60 * 1000;
 constexpr uint32_t kWeatherInitialRetryIntervalMs = 10 * 1000;
-constexpr double kSaoPauloLat = -23.5505;
-constexpr double kSaoPauloLon = -46.6333;
-constexpr long kGmtOffsetSec = -3L * 3600L;  // BRT (UTC-3)
+constexpr double kSaoPauloLat = user_config::kWeatherLat;
+constexpr double kSaoPauloLon = user_config::kWeatherLon;
+constexpr long kGmtOffsetSec = user_config::kGmtOffsetSec;
 
 DisplayManager display;
 FaceScreen faceScreen;
@@ -43,13 +50,22 @@ GitHubService github(GITHUB_USERNAME, GITHUB_TOKEN);
 ClockScreen clockScreen;
 WeatherScreen weatherScreen;
 WeatherService weather(kSaoPauloLat, kSaoPauloLon);
+ChatGPTScreen chatgptScreen;
+ChatGPTService chatgpt(chatgpt_config::getConfig());
+AntigravityScreen antigravityScreen;
+AntigravityService antigravity(antigravity_config::getConfig());
 QueueHandle_t githubUpdates = nullptr;
 QueueHandle_t weatherUpdates = nullptr;
+QueueHandle_t chatgptUpdates = nullptr;
+QueueHandle_t antigravityUpdates = nullptr;
 
-constexpr uint8_t kAppTileCount = 4;
-lv_obj_t* appTiles[kAppTileCount] = {};
+constexpr uint8_t kMaxAppTileCount = 6;
+lv_obj_t* appTiles[kMaxAppTileCount] = {};
+uint8_t activeAppCount = 0;
 uint32_t lastAutoRotateMs = 0;
 uint32_t lastObservedTouchMs = 0;
+ChatGPTSnapshot latestChatGPTState;
+AntigravitySnapshot latestAntigravityState;
 
 struct SharedSpotifyState {
   bool hasTrackUpdate = false;
@@ -198,6 +214,18 @@ void networkWorkerTask(void* /*param*/) {
   bool hasPolledWeather = false;
   uint32_t lastWeatherAttemptMs = 0;
   uint32_t weatherIntervalMs = 0;
+
+  const bool chatgptEnabled = (chatgptUpdates != nullptr);
+  ChatGPTSnapshot chatgptSnapshot;
+  bool hasPolledChatGPT = false;
+  uint32_t lastChatGPTAttemptMs = 0;
+  uint32_t chatgptIntervalMs = 0;
+
+  const bool antigravityEnabled = (antigravityUpdates != nullptr);
+  AntigravitySnapshot antigravitySnapshot;
+  bool hasPolledAntigravity = false;
+  uint32_t lastAntigravityAttemptMs = 0;
+  uint32_t antigravityIntervalMs = 0;
   bool ntpStarted = false;
 
   for (;;) {
@@ -221,6 +249,15 @@ void networkWorkerTask(void* /*param*/) {
           weatherSnapshot.status = WeatherStatus::Offline;
           xQueueOverwrite(weatherUpdates, &weatherSnapshot);
         }
+        if (chatgptEnabled && chatgptSnapshot.status != ChatGPTStatus::Offline) {
+          chatgptSnapshot.status = ChatGPTStatus::Offline;
+          xQueueOverwrite(chatgptUpdates, &chatgptSnapshot);
+        }
+        if (antigravityEnabled &&
+            antigravitySnapshot.status != AntigravityStatus::Offline) {
+          antigravitySnapshot.status = AntigravityStatus::Offline;
+          xQueueOverwrite(antigravityUpdates, &antigravitySnapshot);
+        }
         lastWifiReconnectMs = nowMs;
         WiFi.reconnect();
       } else {
@@ -231,6 +268,15 @@ void networkWorkerTask(void* /*param*/) {
         if (weatherEnabled && weatherSnapshot.status != WeatherStatus::Offline) {
           weatherSnapshot.status = WeatherStatus::Offline;
           xQueueOverwrite(weatherUpdates, &weatherSnapshot);
+        }
+        if (chatgptEnabled && chatgptSnapshot.status != ChatGPTStatus::Offline) {
+          chatgptSnapshot.status = ChatGPTStatus::Offline;
+          xQueueOverwrite(chatgptUpdates, &chatgptSnapshot);
+        }
+        if (antigravityEnabled &&
+            antigravitySnapshot.status != AntigravityStatus::Offline) {
+          antigravitySnapshot.status = AntigravityStatus::Offline;
+          xQueueOverwrite(antigravityUpdates, &antigravitySnapshot);
         }
         if (nowMs - lastWifiLogMs >= kWifiLogIntervalMs) {
           lastWifiLogMs = nowMs;
@@ -261,7 +307,8 @@ void networkWorkerTask(void* /*param*/) {
       vTaskDelay(pdMS_TO_TICKS(500));
     }
 
-    if (!hasPolledSpotify || (nowMs - lastSpotifyPollMs >= kSpotifyPollIntervalMs)) {
+    if (user_config::kShowSpotify &&
+        (!hasPolledSpotify || (nowMs - lastSpotifyPollMs >= kSpotifyPollIntervalMs))) {
       hasPolledSpotify = true;
       lastSpotifyPollMs = nowMs;
 
@@ -350,6 +397,51 @@ void networkWorkerTask(void* /*param*/) {
       xQueueOverwrite(weatherUpdates, &weatherSnapshot);
     }
 
+    if (chatgptEnabled &&
+        (!hasPolledChatGPT ||
+         (millis() - lastChatGPTAttemptMs >= chatgptIntervalMs))) {
+      hasPolledChatGPT = true;
+      const uint32_t attemptStartMs = millis();
+      ChatGPTUsageData fetched;
+      chatgptSnapshot.status = chatgpt.fetchUsage(fetched);
+      lastChatGPTAttemptMs = millis();
+      if (chatgptSnapshot.status == ChatGPTStatus::Ok ||
+          fetched.updatedAt > 0 || fetched.hasFiveHour || fetched.hasWeekly) {
+        chatgptSnapshot.data = fetched;
+        chatgptSnapshot.hasData = true;
+      }
+      chatgptIntervalMs = chatgpt.nextIntervalMs(chatgptSnapshot.status);
+      Serial.printf(
+          "[ChatGPT] Status: %s (%lu ms) | proxima tentativa em %lu s\n",
+          chatgptStatusToString(chatgptSnapshot.status),
+          static_cast<unsigned long>(lastChatGPTAttemptMs - attemptStartMs),
+          static_cast<unsigned long>(chatgptIntervalMs / 1000UL));
+      xQueueOverwrite(chatgptUpdates, &chatgptSnapshot);
+    }
+
+    if (antigravityEnabled &&
+        (!hasPolledAntigravity ||
+         (millis() - lastAntigravityAttemptMs >= antigravityIntervalMs))) {
+      hasPolledAntigravity = true;
+      const uint32_t attemptStartMs = millis();
+      AntigravityUsageData fetched;
+      antigravitySnapshot.status = antigravity.fetchUsage(fetched);
+      lastAntigravityAttemptMs = millis();
+      if (antigravitySnapshot.status == AntigravityStatus::Ok ||
+          fetched.updatedAt > 0 || fetched.groupCount > 0) {
+        antigravitySnapshot.data = fetched;
+        antigravitySnapshot.hasData = true;
+      }
+      antigravityIntervalMs =
+          antigravity.nextIntervalMs(antigravitySnapshot.status);
+      Serial.printf(
+          "[Antigravity] Status: %s (%lu ms) | proxima tentativa em %lu s\n",
+          antigravityStatusToString(antigravitySnapshot.status),
+          static_cast<unsigned long>(lastAntigravityAttemptMs - attemptStartMs),
+          static_cast<unsigned long>(antigravityIntervalMs / 1000UL));
+      xQueueOverwrite(antigravityUpdates, &antigravitySnapshot);
+    }
+
     vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
@@ -362,22 +454,56 @@ void setup() {
   if (!display.begin()) {
     Serial.println("[Display] Falha ao inicializar CO5300/LVGL.");
   } else {
-    if (!faceScreen.create(display)) {
-      Serial.println("[UI] Falha ao criar telas de rostos.");
+    display.setBrightness(user_config::kDisplayBrightness);
+
+    if (user_config::kShowFace) {
+      if (!faceScreen.create(display)) {
+        Serial.println("[UI] Falha ao criar telas de rostos.");
+      }
     }
-    appTiles[0] = display.addHorizontalTile(0);
-    if (!spotifyScreen.create(appTiles[0])) {
-      Serial.println("[UI] Falha ao criar tela do Spotify.");
-    } else {
+
+    activeAppCount = 0;
+    if (user_config::kShowSpotify) {
+      appTiles[activeAppCount] = display.addHorizontalTile(activeAppCount);
+      if (!spotifyScreen.create(appTiles[activeAppCount])) {
+        Serial.println("[UI] Falha ao criar tela do Spotify.");
+      }
+      ++activeAppCount;
+    }
+    if (user_config::kShowGitHub) {
+      appTiles[activeAppCount] = display.addHorizontalTile(activeAppCount);
+      githubScreen.create(appTiles[activeAppCount]);
+      ++activeAppCount;
+    }
+    if (user_config::kShowClock) {
+      appTiles[activeAppCount] = display.addHorizontalTile(activeAppCount);
+      clockScreen.create(appTiles[activeAppCount]);
+      ++activeAppCount;
+    }
+    if (user_config::kShowWeather) {
+      appTiles[activeAppCount] = display.addHorizontalTile(activeAppCount);
+      weatherScreen.create(appTiles[activeAppCount]);
+      ++activeAppCount;
+    }
+    if (user_config::kShowChatGPT) {
+      appTiles[activeAppCount] = display.addHorizontalTile(activeAppCount);
+      chatgptScreen.create(appTiles[activeAppCount]);
+      ++activeAppCount;
+    }
+    if (user_config::kShowAntigravity) {
+      appTiles[activeAppCount] = display.addHorizontalTile(activeAppCount);
+      antigravityScreen.create(appTiles[activeAppCount]);
+      ++activeAppCount;
+    }
+
+    if (activeAppCount > 0) {
       display.setActiveTile(appTiles[0], false);
     }
-    appTiles[1] = display.addHorizontalTile(1);
-    githubScreen.create(appTiles[1]);
-    appTiles[2] = display.addHorizontalTile(2);
-    clockScreen.create(appTiles[2]);
-    appTiles[3] = display.addHorizontalTile(3);
-    weatherScreen.create(appTiles[3]);
-    display.showFacesRow(false);
+    if (user_config::kShowFace) {
+      display.showFacesRow(false);
+    } else if (activeAppCount > 0) {
+      display.showAppsRow(false);
+    }
     lastAutoRotateMs = millis();
   }
 
@@ -386,21 +512,49 @@ void setup() {
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
-  spotify.begin(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET,
-                SPOTIFY_REFRESH_TOKEN);
+  if (user_config::kShowSpotify) {
+    spotify.begin(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET,
+                  SPOTIFY_REFRESH_TOKEN);
+  }
 
-  if (!github.isConfigured()) {
-    githubScreen.update({GitHubStatus::NotConfigured});
-  } else {
-    githubUpdates = xQueueCreate(1, sizeof(GitHubSnapshot));
-    if (githubUpdates == nullptr) {
-      githubScreen.update({GitHubStatus::RequestFailed});
+  if (user_config::kShowGitHub) {
+    if (!github.isConfigured()) {
+      githubScreen.update({GitHubStatus::NotConfigured});
+    } else {
+      githubUpdates = xQueueCreate(1, sizeof(GitHubSnapshot));
+      if (githubUpdates == nullptr) {
+        githubScreen.update({GitHubStatus::RequestFailed});
+      }
     }
   }
 
-  weatherUpdates = xQueueCreate(1, sizeof(WeatherSnapshot));
-  if (weatherUpdates == nullptr) {
-    weatherScreen.update({WeatherStatus::RequestFailed});
+  if (user_config::kShowWeather) {
+    weatherUpdates = xQueueCreate(1, sizeof(WeatherSnapshot));
+    if (weatherUpdates == nullptr) {
+      weatherScreen.update({WeatherStatus::RequestFailed});
+    }
+  }
+
+  if (user_config::kShowChatGPT) {
+    if (!chatgpt.isConfigured()) {
+      chatgptScreen.update({ChatGPTStatus::NotConfigured});
+    } else {
+      chatgptUpdates = xQueueCreate(1, sizeof(ChatGPTSnapshot));
+      if (chatgptUpdates == nullptr) {
+        chatgptScreen.update({ChatGPTStatus::RequestFailed});
+      }
+    }
+  }
+
+  if (user_config::kShowAntigravity) {
+    if (!antigravity.isConfigured()) {
+      antigravityScreen.update({AntigravityStatus::NotConfigured});
+    } else {
+      antigravityUpdates = xQueueCreate(1, sizeof(AntigravitySnapshot));
+      if (antigravityUpdates == nullptr) {
+        antigravityScreen.update({AntigravityStatus::RequestFailed});
+      }
+    }
   }
 
   stateMutex = xSemaphoreCreateMutex();
@@ -421,6 +575,20 @@ void loop() {
   if (weatherUpdates != nullptr &&
       xQueueReceive(weatherUpdates, &weatherSnapshot, 0) == pdTRUE) {
     weatherScreen.update(weatherSnapshot);
+  }
+
+  ChatGPTSnapshot chatgptSnapshot;
+  if (chatgptUpdates != nullptr &&
+      xQueueReceive(chatgptUpdates, &chatgptSnapshot, 0) == pdTRUE) {
+    latestChatGPTState = chatgptSnapshot;
+    chatgptScreen.update(chatgptSnapshot);
+  }
+
+  AntigravitySnapshot antigravitySnapshot;
+  if (antigravityUpdates != nullptr &&
+      xQueueReceive(antigravityUpdates, &antigravitySnapshot, 0) == pdTRUE) {
+    latestAntigravityState = antigravitySnapshot;
+    antigravityScreen.update(antigravitySnapshot);
   }
 
   bool hasTrackUpdate = false;
@@ -475,32 +643,79 @@ void loop() {
     lastAutoRotateMs = nowMs;
   }
 
-  if (appTiles[0] != nullptr &&
+  if (kAutoRotateIntervalMs > 0 &&
       (nowMs - lastAutoRotateMs >= kAutoRotateIntervalMs)) {
     lastAutoRotateMs = nowMs;
     if (display.isFacesRowActive()) {
-      display.setActiveTile(appTiles[0], false);
-      display.showAppsRow(true);
-    } else {
+      if (activeAppCount > 0) {
+        display.setActiveTile(appTiles[0], false);
+        display.showAppsRow(true);
+      } else if (user_config::kShowFace) {
+        faceScreen.selectDifferentExpression(true);
+      }
+    } else if (activeAppCount > 0) {
       lv_obj_t* currentApp = display.getActiveTile();
       int nextIdx = -1;
-      for (int i = 0; i < kAppTileCount; ++i) {
+      for (int i = 0; i < activeAppCount; ++i) {
         if (appTiles[i] == currentApp) {
           nextIdx = i + 1;
           break;
         }
       }
-      if (nextIdx >= 0 && nextIdx < kAppTileCount) {
+      if (nextIdx >= 0 && nextIdx < activeAppCount) {
         display.setActiveTile(appTiles[nextIdx], true);
-      } else {
-        faceScreen.selectDifferentExpression(false);
+      } else if (user_config::kShowFace) {
+        bool agLowLimit = false;
+        if (latestAntigravityState.hasData) {
+          for (uint8_t gi = 0; gi < latestAntigravityState.data.groupCount;
+               ++gi) {
+            const AntigravityGroup& g = latestAntigravityState.data.groups[gi];
+            for (uint8_t li = 0; li < g.limitCount; ++li) {
+              if (g.limits[li].valid && g.limits[li].remainingPercent < 10) {
+                agLowLimit = true;
+              }
+            }
+          }
+        }
+        const bool lowLimit =
+            agLowLimit ||
+            (latestChatGPTState.hasData &&
+             ((latestChatGPTState.data.hasFiveHour &&
+               latestChatGPTState.data.fiveHourRemaining < 10) ||
+              (latestChatGPTState.data.hasWeekly &&
+               latestChatGPTState.data.weeklyRemaining < 10)));
+        if (lowLimit) {
+          faceScreen.setExpression(ExpressionType::Scared, false);
+        } else if ((latestAntigravityState.hasData &&
+                    (latestAntigravityState.data.taskProcessing ||
+                     latestAntigravityState.data.codingActive)) ||
+                   (latestChatGPTState.hasData &&
+                    latestChatGPTState.data.codingActive)) {
+          faceScreen.setExpression(ExpressionType::Thinking, false);
+        } else {
+          faceScreen.selectDifferentExpression(false);
+        }
         display.showFacesRow(true);
+      } else {
+        display.setActiveTile(appTiles[0], true);
       }
     }
   }
 
-  faceScreen.tick(nowMs);
-  spotifyScreen.tick(nowMs);
-  clockScreen.tick(nowMs);
+  if (user_config::kShowFace) {
+    faceScreen.tick(nowMs);
+  }
+  if (user_config::kShowSpotify) {
+    spotifyScreen.tick(nowMs);
+  }
+  if (user_config::kShowClock) {
+    clockScreen.tick(nowMs);
+  }
+  if (user_config::kShowChatGPT) {
+    chatgptScreen.tick(nowMs);
+  }
+  if (user_config::kShowAntigravity) {
+    antigravityScreen.tick(nowMs);
+  }
   display.loop();
 }

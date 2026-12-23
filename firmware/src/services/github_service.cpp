@@ -64,20 +64,23 @@ GitHubStatus getJson(const String& path, const char* token,
 
   if (code == HTTP_CODE_OK) {
     const int expectedSize = http.getSize();
-    const DeserializationError err = deserializeJson(
-        json, http.getStream(), DeserializationOption::Filter(filter));
+    const String payload = http.getString();
     http.end();
     client.stop();
 
+    const DeserializationError err = deserializeJson(
+        json, payload, DeserializationOption::Filter(filter));
     const uint32_t totalMs = millis() - startMs;
     if (err) {
       Serial.printf(
-          "[GitHub] HTTP 200 mas erro no JSON (%s) | expected=%d em %lu ms\n",
-          err.c_str(), expectedSize, static_cast<unsigned long>(totalMs));
+          "[GitHub] HTTP 200 mas erro no JSON (%s) | len=%u expected=%d em %lu ms\n",
+          err.c_str(), static_cast<unsigned>(payload.length()), expectedSize,
+          static_cast<unsigned long>(totalMs));
       return GitHubStatus::RequestFailed;
     }
-    Serial.printf("[GitHub] HTTP 200 OK (expected=%d) em %lu ms\n",
-                  expectedSize, static_cast<unsigned long>(totalMs));
+    Serial.printf("[GitHub] HTTP 200 OK (%u bytes) em %lu ms\n",
+                  static_cast<unsigned>(payload.length()),
+                  static_cast<unsigned long>(totalMs));
     return GitHubStatus::Ok;
   } else if (code < 0) {
     char tlsErr[128] = {};

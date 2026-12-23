@@ -36,17 +36,28 @@ O aparelho liga exibindo um rosto minimalista de alto contraste otimizado para A
 - Consulta em tempo real via **Open-Meteo** (gratuito e sem necessidade de chave de API).
 - Exibe temperatura, descrição da condição, sensação térmica, umidade, velocidade do vento e ícones coloridos `88x88` em RGB565 (sol, noite limpa, parcialmente nublado, nublado, neblina, chuva e nuvem carregada com raio em tempestades).
 
+### 6. ChatGPT Plus / Codex
+- Monitora os limites oficiais da assinatura pessoal ChatGPT/Codex (**janela de 5 horas** e **janela semanal**) via `codex app-server` local (sem chave de API paga da OpenAI), com indicadores circulares `LVGL Arc` com cor dinâmica (verde >50%, amarelo 20–50%, vermelho <20%) e contagem regressiva local atualizada a cada segundo.
+- Exibe **tokens locais** (hoje e semana, com modal de detalhes ao tocar para ver entrada, saída e raciocínio) armazenados em SQLite pelo servidor intermediário Python (`server/chatgpt/`).
+- Integra com o rosto do Buddy: alerta de preocupação quando um limite cai abaixo de 10% e expressão focada quando há sessão local ativa de programação.
+- Guia completo de instalação, HTTPS, `systemd`/`launchd` e limitações em [server/chatgpt/README.md](server/chatgpt/README.md).
+
+### 7. Gemini / Google Antigravity
+- Monitora dinamicamente os grupos de modelos e cotas oficiais da conta Google autenticada no **Antigravity CLI (`agy usage --json`)**, com seletor de grupos por toque (sem conflitar com o swipe horizontal), dois indicadores circulares `LVGL Arc` na paleta Gemini (`#4285F4` / `#24C1E0` / `#A142F4`) e contagem regressiva local a cada segundo.
+- Servidor intermediário totalmente independente em Python (`server/antigravity/`, porta padrão `8001`) com SQLite para histórico de cotas e tokens locais autorizados.
+- Guia completo de instalação, HTTPS, `systemd`/`launchd` e limitações em [server/antigravity/README.md](server/antigravity/README.md).
+
 ---
 
 ## Navegação e Rotação Automática
 
 A interface usa um `lv_tileview` 2D com controle por toque capacitivo:
 
-- **Arrastar para o lado:** alterna entre os 8 rostos animados (na linha superior) ou entre **Spotify → GitHub → Relógio → Clima** (na linha de apps).
+- **Arrastar para o lado:** alterna entre os 8 rostos animados (na linha superior) ou entre **Spotify → GitHub → Relógio → Clima → ChatGPT → Antigravity** (na linha de apps).
 - **Arrastar para baixo / cima:** alterna entre a linha de **Rostos** e a linha de **Apps** a partir de qualquer tela.
 - **Rotação automática:** a cada **5 segundos** (configurável em `kAutoRotateIntervalMs` em `firmware/src/main.cpp`), o display percorre o ciclo completo:
   ```text
-  Rosto (expressão A) → Spotify → GitHub → Relógio → Clima → Rosto (expressão B) → ...
+  Rosto (expressão A) → Spotify → GitHub → Relógio → Clima → ChatGPT → Antigravity → Rosto (expressão B) → ...
   ```
   Qualquer toque na tela reinicia o temporizador para não interromper a navegação manual.
 
@@ -85,7 +96,16 @@ A interface usa um `lv_tileview` 2D com controle por toque capacitivo:
 
 ## Configuração e Compilação
 
-### 1. Configurar credenciais
+### 1. Escolher quais telas ativar (`config.h`)
+Copie o modelo de configuração do usuário (opcional — se não existir, usa os padrões de `config.example.h`):
+
+```bash
+cp firmware/include/config.example.h firmware/include/config.h
+```
+
+Edite `firmware/include/config.h` definindo `true` ou `false` para cada tela (`SHOW_FACE`, `SHOW_SPOTIFY`, `SHOW_GITHUB`, `SHOW_CLOCK`, `SHOW_WEATHER`, `SHOW_CHATGPT`, `SHOW_ANTIGRAVITY`), além de `AUTO_ROTATE_INTERVAL_MS`, fuso horário, coordenadas do clima e brilho do display. Telas desativadas são puladas no swipe e na rotação automática e não fazem requisições de rede.
+
+### 2. Configurar credenciais (`secrets.h`)
 Copie o arquivo de exemplo e preencha suas credenciais (o arquivo `secrets.h` é ignorado pelo Git):
 
 ```bash
