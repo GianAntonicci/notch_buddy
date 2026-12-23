@@ -59,6 +59,9 @@ constexpr int8_t kPinTouchScl = 48;
 constexpr int8_t kPinTouchInt = 18;
 constexpr uint8_t kTouchAddress = 0x38;
 
+// Pino ADC de monitoramento de bateria LiPo (BAT_ADC)
+constexpr int8_t kPinBatteryAdc = 4;
+
 // Dimensao da capa do album na tela do Spotify em paisagem (192x192)
 constexpr uint16_t kSpotifyCoverSize = 192;
 constexpr size_t kSpotifyMaxJpegBytes = 96 * 1024;

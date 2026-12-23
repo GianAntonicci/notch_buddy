@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <atomic>
+#include <esp_sleep.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
@@ -21,6 +22,7 @@
 #include "screens/weather_screen.h"
 #include "secrets.h"
 #include "services/antigravity_service.h"
+#include "services/battery_service.h"
 #include "services/chatgpt_service.h"
 #include "services/spotify_service.h"
 #include "services/weather_service.h"
@@ -38,6 +40,7 @@ constexpr uint32_t kGitHubInitialRetryIntervalMs = 10 * 1000;
 constexpr uint32_t kWeatherPollIntervalMs = 10 * 60 * 1000;
 constexpr uint32_t kWeatherRetryIntervalMs = 60 * 1000;
 constexpr uint32_t kWeatherInitialRetryIntervalMs = 10 * 1000;
+constexpr uint32_t kBatteryPollIntervalMs = 15 * 1000;
 constexpr double kSaoPauloLat = user_config::kWeatherLat;
 constexpr double kSaoPauloLon = user_config::kWeatherLon;
 constexpr long kGmtOffsetSec = user_config::kGmtOffsetSec;
@@ -55,6 +58,7 @@ ChatGPTScreen chatgptScreen;
 ChatGPTService chatgpt(chatgpt_config::getConfig());
 AntigravityScreen antigravityScreen;
 AntigravityService antigravity(antigravity_config::getConfig());
+BatteryService battery;
 QueueHandle_t githubUpdates = nullptr;
 QueueHandle_t weatherUpdates = nullptr;
 QueueHandle_t chatgptUpdates = nullptr;
@@ -68,6 +72,8 @@ std::atomic<bool> displayAsleep{false};
 uint8_t activeAppCount = 0;
 uint32_t lastAutoRotateMs = 0;
 uint32_t lastObservedTouchMs = 0;
+uint32_t lastBatteryPollMs = 0;
+bool hasPolledBattery = false;
 
 enum class DisplayPowerState : uint8_t {
   Active,
@@ -96,6 +102,41 @@ void updateSpotifyActiveState() {
   const bool active = (spotifyTile != nullptr) && !display.isFacesRowActive() &&
                       (display.getActiveTile() == spotifyTile);
   spotifyScreenActive.store(active, std::memory_order_relaxed);
+}
+
+void pollBattery(uint32_t nowMs) {
+  if (hasPolledBattery && (nowMs - lastBatteryPollMs < kBatteryPollIntervalMs)) {
+    return;
+  }
+  hasPolledBattery = true;
+  lastBatteryPollMs = nowMs;
+
+  const BatteryReading reading = battery.read();
+  display.updateBatteryHud(user_config::kShowBatteryHud && reading.hasBattery,
+                           reading.percent, reading.isLow);
+
+  if (reading.hasBattery) {
+    Serial.printf("[Battery] %u mV (%u%%)%s\n",
+                  static_cast<unsigned>(reading.voltageMv),
+                  static_cast<unsigned>(reading.percent),
+                  reading.isLow ? " [LOW]" : "");
+  }
+
+  if (battery.shouldEnterDeepSleep()) {
+    Serial.printf(
+        "[Power] Bateria critica (%u mV). Entrando em deep sleep...\n",
+        static_cast<unsigned>(reading.voltageMv));
+    Serial.flush();
+    displayAsleep.store(true, std::memory_order_relaxed);
+    display.sleepDisplay();
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    if (display_config::kPinTouchInt >= 0) {
+      esp_sleep_enable_ext0_wakeup(
+          static_cast<gpio_num_t>(display_config::kPinTouchInt), 0);
+    }
+    esp_deep_sleep_start();
+  }
 }
 
 String formatTimeMs(uint32_t timeMs) {
@@ -534,6 +575,10 @@ void setup() {
     lastAutoRotateMs = millis();
   }
 
+  battery.begin(user_config::kBatteryAdcPin, user_config::kBatteryDividerRatio,
+                user_config::kBatteryLowSleepMv);
+  pollBattery(millis());
+
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(WIFI_PS_MIN_MODEM);
   WiFi.setAutoReconnect(true);
@@ -590,6 +635,9 @@ void setup() {
 }
 
 void loop() {
+  const uint32_t nowMs = millis();
+  pollBattery(nowMs);
+
   if (displayPowerState == DisplayPowerState::Asleep) {
     if (display.checkTouchWake()) {
       display.wakeDisplay(user_config::kDisplayBrightness);
@@ -603,8 +651,6 @@ void loop() {
       return;
     }
   }
-
-  const uint32_t nowMs = millis();
 
   GitHubSnapshot githubSnapshot;
   if (githubUpdates != nullptr &&

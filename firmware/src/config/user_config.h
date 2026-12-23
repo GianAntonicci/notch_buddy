@@ -58,6 +58,18 @@
 #ifndef DISPLAY_SLEEP_TIMEOUT_MS
 #define DISPLAY_SLEEP_TIMEOUT_MS 180000UL
 #endif
+#ifndef SHOW_BATTERY_HUD
+#define SHOW_BATTERY_HUD true
+#endif
+#ifndef BATTERY_ADC_PIN
+#define BATTERY_ADC_PIN 4
+#endif
+#ifndef BATTERY_DIVIDER_RATIO
+#define BATTERY_DIVIDER_RATIO 2.0f
+#endif
+#ifndef BATTERY_LOW_SLEEP_MV
+#define BATTERY_LOW_SLEEP_MV 3300
+#endif
 
 namespace user_config {
 
@@ -88,5 +100,10 @@ constexpr uint32_t kDisplayDimTimeoutMs =
     static_cast<uint32_t>(DISPLAY_DIM_TIMEOUT_MS);
 constexpr uint32_t kDisplaySleepTimeoutMs =
     static_cast<uint32_t>(DISPLAY_SLEEP_TIMEOUT_MS);
+constexpr bool kShowBatteryHud = (SHOW_BATTERY_HUD);
+constexpr int8_t kBatteryAdcPin = static_cast<int8_t>(BATTERY_ADC_PIN);
+constexpr float kBatteryDividerRatio = static_cast<float>(BATTERY_DIVIDER_RATIO);
+constexpr uint16_t kBatteryLowSleepMv =
+    static_cast<uint16_t>(BATTERY_LOW_SLEEP_MV);
 
 }  // namespace user_config
