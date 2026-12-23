@@ -22,8 +22,10 @@ def test_compute_remaining_percent_clamping_and_invalid():
 
 
 def test_extract_limits_by_duration_regardless_of_primary_secondary_order():
+    # Note: codex app-server returns requiresOpenaiAuth=True even when authenticated
+    # with ChatGPT; authentication presence is indicated by account != None.
     account_resp = {
-        "requiresOpenaiAuth": False,
+        "requiresOpenaiAuth": True,
         "account": {
             "type": "chatgpt",
             "email": "user@example.com",

@@ -407,9 +407,10 @@ class CodexAppServerClient:
 
             parsed = extract_limits_and_plan(account_resp, rate_limits_resp)
 
-            if parsed["requires_auth"] or parsed["auth_mode"] is None:
+            if parsed["auth_mode"] is None:
                 self._last_status = "auth_required"
                 self._last_error = "Conta ChatGPT nao autenticada no Codex"
+                await self.stop()
                 return self._build_fallback_payload(
                     status="auth_required",
                     tokens=tokens,
