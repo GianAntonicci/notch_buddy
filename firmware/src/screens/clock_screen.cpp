@@ -1,5 +1,7 @@
 #include "screens/clock_screen.h"
 
+#include <stdio.h>
+
 #include "config/display_config.h"
 
 namespace {
@@ -71,6 +73,49 @@ void ClockScreen::create(lv_obj_t* parent) {
   _weekdayLabel = addLabel(parent, "--", &lv_font_montserrat_20, kAccent,
                            kMargin, 110);
 
+  _batteryBadge = lv_obj_create(parent);
+  lv_obj_set_size(_batteryBadge, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_align(_batteryBadge, LV_ALIGN_TOP_RIGHT, -kMargin, 108);
+  lv_obj_set_style_bg_color(_batteryBadge, lv_color_hex(kCardBg), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(_batteryBadge, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_border_width(_batteryBadge, 0, LV_PART_MAIN);
+  lv_obj_set_style_radius(_batteryBadge, 8, LV_PART_MAIN);
+  lv_obj_set_style_pad_hor(_batteryBadge, 8, LV_PART_MAIN);
+  lv_obj_set_style_pad_ver(_batteryBadge, 4, LV_PART_MAIN);
+  lv_obj_set_flex_flow(_batteryBadge, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(_batteryBadge, LV_FLEX_ALIGN_CENTER,
+                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(_batteryBadge, 6, LV_PART_MAIN);
+  lv_obj_remove_flag(_batteryBadge, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(_batteryBadge, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(_batteryBadge, LV_OBJ_FLAG_HIDDEN);
+
+  lv_obj_t* outline = lv_obj_create(_batteryBadge);
+  lv_obj_set_size(outline, 20, 10);
+  lv_obj_set_style_bg_opa(outline, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_style_border_color(outline, lv_color_hex(kMuted), LV_PART_MAIN);
+  lv_obj_set_style_border_width(outline, 1, LV_PART_MAIN);
+  lv_obj_set_style_radius(outline, 2, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(outline, 1, LV_PART_MAIN);
+  lv_obj_remove_flag(outline, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(outline, LV_OBJ_FLAG_SCROLLABLE);
+
+  _batteryFill = lv_obj_create(outline);
+  lv_obj_set_size(_batteryFill, 16, 6);
+  lv_obj_align(_batteryFill, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_set_style_border_width(_batteryFill, 0, LV_PART_MAIN);
+  lv_obj_set_style_radius(_batteryFill, 1, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(_batteryFill, 0, LV_PART_MAIN);
+  lv_obj_remove_flag(_batteryFill, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(_batteryFill, LV_OBJ_FLAG_SCROLLABLE);
+
+  _batteryLabel = lv_label_create(_batteryBadge);
+  lv_obj_set_style_text_font(_batteryLabel, &lv_font_montserrat_12,
+                             LV_PART_MAIN);
+  lv_obj_set_style_text_color(_batteryLabel, lv_color_hex(kForeground),
+                              LV_PART_MAIN);
+  lv_label_set_text(_batteryLabel, "--%");
+
   _dayLabel = addInfoCard(parent, 0, "Dia", &lv_font_montserrat_22);
   _monthLabel = addInfoCard(parent, 1, "Mes", &lv_font_montserrat_16);
   _yearLabel = addInfoCard(parent, 2, "Ano", &lv_font_montserrat_22);
@@ -132,4 +177,37 @@ void ClockScreen::updateDateTime(const struct tm& localTime) {
   if (_yearLabel != nullptr) {
     lv_label_set_text_fmt(_yearLabel, "%04d", localTime.tm_year + 1900);
   }
+}
+
+void ClockScreen::updateBattery(bool visible, uint8_t percent, bool isLow) {
+  if (_batteryBadge == nullptr || _batteryFill == nullptr ||
+      _batteryLabel == nullptr) {
+    return;
+  }
+
+  if (!visible) {
+    lv_obj_add_flag(_batteryBadge, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+
+  lv_obj_remove_flag(_batteryBadge, LV_OBJ_FLAG_HIDDEN);
+  const uint8_t clamped = (percent > 100) ? 100 : percent;
+  const int32_t fillW = (static_cast<int32_t>(clamped) * 16 + 50) / 100;
+  lv_obj_set_width(_batteryFill, fillW > 0 ? fillW : 1);
+
+  uint32_t colorHex = 0x2ECC71;
+  if (isLow || clamped <= 15) {
+    colorHex = 0xFF5555;
+  } else if (clamped <= 30) {
+    colorHex = 0xF1C40F;
+  }
+  lv_obj_set_style_bg_color(_batteryFill, lv_color_hex(colorHex), LV_PART_MAIN);
+  lv_obj_set_style_text_color(
+      _batteryLabel,
+      lv_color_hex((isLow || clamped <= 15) ? 0xFF6B6B : kForeground),
+      LV_PART_MAIN);
+
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%u%%", static_cast<unsigned>(clamped));
+  lv_label_set_text(_batteryLabel, buf);
 }

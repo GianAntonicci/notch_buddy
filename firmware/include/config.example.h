@@ -29,5 +29,15 @@
 // #define WEATHER_LAT     -23.5505   // Sao Paulo
 // #define WEATHER_LON     -46.6333   // Sao Paulo
 
-// ── Brilho do display AMOLED (10 a 255) ─────────────────────
-// #define DISPLAY_BRIGHTNESS 220
+// ── Brilho e economia de energia (AMOLED) ───────────────────
+// Brilho ativo e reduzido (10 a 255). Timeouts em ms (0 = desativado).
+// #define DISPLAY_BRIGHTNESS       120
+// #define DISPLAY_DIM_BRIGHTNESS   30
+// #define DISPLAY_DIM_TIMEOUT_MS   60000UL   // 1 min sem toque -> escurece
+// #define DISPLAY_SLEEP_TIMEOUT_MS 300000UL  // 5 min sem toque -> apaga tela
+
+// ── Monitoramento de bateria (LiPo via ADC) ─────────────────
+// #define SHOW_BATTERY_HUD      true
+// #define BATTERY_ADC_PIN       4       // GPIO4 (BAT_ADC) na Waveshare 1.64"
+// #define BATTERY_DIVIDER_RATIO 2.0f    // Ajuste para 3.0f se o divisor for 200k/100k
+// #define BATTERY_LOW_SLEEP_MV  3300    // Deep sleep em tensao critica (0 = desativado)

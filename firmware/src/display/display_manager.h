@@ -10,6 +10,10 @@ class DisplayManager {
   bool begin();
   void loop();
   void setBrightness(uint8_t brightness);
+  void sleepDisplay();
+  void wakeDisplay(uint8_t brightness);
+  bool isDisplayAsleep() const { return _displayAsleep; }
+  bool checkTouchWake();
 
   lv_obj_t* addFaceTile(uint8_t colIndex);
   void setActiveFaceTile(lv_obj_t* tile, bool animate = false);
@@ -31,6 +35,9 @@ class DisplayManager {
                           uint8_t* pxMap);
   static void lvglRounderCb(lv_event_t* event);
   static void lvglTouchCb(lv_indev_t* input, lv_indev_data_t* data);
+  static void lvglGestureCb(lv_event_t* event);
+  void handleSwipe(lv_dir_t dir);
+  static void stepHorizontalTile(lv_obj_t* tileview, int delta);
 
   Arduino_DataBus* _bus = nullptr;
   Arduino_CO5300* _gfx = nullptr;
@@ -43,4 +50,6 @@ class DisplayManager {
   uint8_t* _drawBuf = nullptr;
   uint8_t* _rotBuf = nullptr;
   uint32_t _lastTouchMs = 0;
+  bool _displayAsleep = false;
+  bool _ignoreTouchUntilRelease = false;
 };
