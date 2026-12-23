@@ -6,9 +6,11 @@
 #include <freertos/task.h>
 #include <stdlib.h>
 
+#include "config/antigravity_config.h"
 #include "config/chatgpt_config.h"
 #include "config/display_config.h"
 #include "display/display_manager.h"
+#include "screens/antigravity_screen.h"
 #include "screens/chatgpt_screen.h"
 #include "screens/clock_screen.h"
 #include "screens/face_screen.h"
@@ -16,6 +18,7 @@
 #include "screens/spotify_screen.h"
 #include "screens/weather_screen.h"
 #include "secrets.h"
+#include "services/antigravity_service.h"
 #include "services/chatgpt_service.h"
 #include "services/spotify_service.h"
 #include "services/weather_service.h"
@@ -48,15 +51,19 @@ WeatherScreen weatherScreen;
 WeatherService weather(kSaoPauloLat, kSaoPauloLon);
 ChatGPTScreen chatgptScreen;
 ChatGPTService chatgpt(chatgpt_config::getConfig());
+AntigravityScreen antigravityScreen;
+AntigravityService antigravity(antigravity_config::getConfig());
 QueueHandle_t githubUpdates = nullptr;
 QueueHandle_t weatherUpdates = nullptr;
 QueueHandle_t chatgptUpdates = nullptr;
+QueueHandle_t antigravityUpdates = nullptr;
 
-constexpr uint8_t kAppTileCount = 5;
+constexpr uint8_t kAppTileCount = 6;
 lv_obj_t* appTiles[kAppTileCount] = {};
 uint32_t lastAutoRotateMs = 0;
 uint32_t lastObservedTouchMs = 0;
 ChatGPTSnapshot latestChatGPTState;
+AntigravitySnapshot latestAntigravityState;
 
 struct SharedSpotifyState {
   bool hasTrackUpdate = false;
@@ -211,6 +218,12 @@ void networkWorkerTask(void* /*param*/) {
   bool hasPolledChatGPT = false;
   uint32_t lastChatGPTAttemptMs = 0;
   uint32_t chatgptIntervalMs = 0;
+
+  const bool antigravityEnabled = (antigravityUpdates != nullptr);
+  AntigravitySnapshot antigravitySnapshot;
+  bool hasPolledAntigravity = false;
+  uint32_t lastAntigravityAttemptMs = 0;
+  uint32_t antigravityIntervalMs = 0;
   bool ntpStarted = false;
 
   for (;;) {
@@ -238,6 +251,11 @@ void networkWorkerTask(void* /*param*/) {
           chatgptSnapshot.status = ChatGPTStatus::Offline;
           xQueueOverwrite(chatgptUpdates, &chatgptSnapshot);
         }
+        if (antigravityEnabled &&
+            antigravitySnapshot.status != AntigravityStatus::Offline) {
+          antigravitySnapshot.status = AntigravityStatus::Offline;
+          xQueueOverwrite(antigravityUpdates, &antigravitySnapshot);
+        }
         lastWifiReconnectMs = nowMs;
         WiFi.reconnect();
       } else {
@@ -252,6 +270,11 @@ void networkWorkerTask(void* /*param*/) {
         if (chatgptEnabled && chatgptSnapshot.status != ChatGPTStatus::Offline) {
           chatgptSnapshot.status = ChatGPTStatus::Offline;
           xQueueOverwrite(chatgptUpdates, &chatgptSnapshot);
+        }
+        if (antigravityEnabled &&
+            antigravitySnapshot.status != AntigravityStatus::Offline) {
+          antigravitySnapshot.status = AntigravityStatus::Offline;
+          xQueueOverwrite(antigravityUpdates, &antigravitySnapshot);
         }
         if (nowMs - lastWifiLogMs >= kWifiLogIntervalMs) {
           lastWifiLogMs = nowMs;
@@ -393,6 +416,29 @@ void networkWorkerTask(void* /*param*/) {
       xQueueOverwrite(chatgptUpdates, &chatgptSnapshot);
     }
 
+    if (antigravityEnabled &&
+        (!hasPolledAntigravity ||
+         (millis() - lastAntigravityAttemptMs >= antigravityIntervalMs))) {
+      hasPolledAntigravity = true;
+      const uint32_t attemptStartMs = millis();
+      AntigravityUsageData fetched;
+      antigravitySnapshot.status = antigravity.fetchUsage(fetched);
+      lastAntigravityAttemptMs = millis();
+      if (antigravitySnapshot.status == AntigravityStatus::Ok ||
+          fetched.updatedAt > 0 || fetched.groupCount > 0) {
+        antigravitySnapshot.data = fetched;
+        antigravitySnapshot.hasData = true;
+      }
+      antigravityIntervalMs =
+          antigravity.nextIntervalMs(antigravitySnapshot.status);
+      Serial.printf(
+          "[Antigravity] Status: %s (%lu ms) | proxima tentativa em %lu s\n",
+          antigravityStatusToString(antigravitySnapshot.status),
+          static_cast<unsigned long>(lastAntigravityAttemptMs - attemptStartMs),
+          static_cast<unsigned long>(antigravityIntervalMs / 1000UL));
+      xQueueOverwrite(antigravityUpdates, &antigravitySnapshot);
+    }
+
     vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
@@ -422,6 +468,8 @@ void setup() {
     weatherScreen.create(appTiles[3]);
     appTiles[4] = display.addHorizontalTile(4);
     chatgptScreen.create(appTiles[4]);
+    appTiles[5] = display.addHorizontalTile(5);
+    antigravityScreen.create(appTiles[5]);
     display.showFacesRow(false);
     lastAutoRotateMs = millis();
   }
@@ -457,6 +505,15 @@ void setup() {
     }
   }
 
+  if (!antigravity.isConfigured()) {
+    antigravityScreen.update({AntigravityStatus::NotConfigured});
+  } else {
+    antigravityUpdates = xQueueCreate(1, sizeof(AntigravitySnapshot));
+    if (antigravityUpdates == nullptr) {
+      antigravityScreen.update({AntigravityStatus::RequestFailed});
+    }
+  }
+
   stateMutex = xSemaphoreCreateMutex();
   xTaskCreatePinnedToCore(networkWorkerTask, "network_worker",
                           kWorkerStackBytes, nullptr, 1, nullptr, 0);
@@ -482,6 +539,13 @@ void loop() {
       xQueueReceive(chatgptUpdates, &chatgptSnapshot, 0) == pdTRUE) {
     latestChatGPTState = chatgptSnapshot;
     chatgptScreen.update(chatgptSnapshot);
+  }
+
+  AntigravitySnapshot antigravitySnapshot;
+  if (antigravityUpdates != nullptr &&
+      xQueueReceive(antigravityUpdates, &antigravitySnapshot, 0) == pdTRUE) {
+    latestAntigravityState = antigravitySnapshot;
+    antigravityScreen.update(antigravitySnapshot);
   }
 
   bool hasTrackUpdate = false;
@@ -554,16 +618,32 @@ void loop() {
       if (nextIdx >= 0 && nextIdx < kAppTileCount) {
         display.setActiveTile(appTiles[nextIdx], true);
       } else {
+        bool agLowLimit = false;
+        if (latestAntigravityState.hasData) {
+          for (uint8_t gi = 0; gi < latestAntigravityState.data.groupCount;
+               ++gi) {
+            const AntigravityGroup& g = latestAntigravityState.data.groups[gi];
+            for (uint8_t li = 0; li < g.limitCount; ++li) {
+              if (g.limits[li].valid && g.limits[li].remainingPercent < 10) {
+                agLowLimit = true;
+              }
+            }
+          }
+        }
         const bool lowLimit =
-            latestChatGPTState.hasData &&
-            ((latestChatGPTState.data.hasFiveHour &&
-              latestChatGPTState.data.fiveHourRemaining < 10) ||
-             (latestChatGPTState.data.hasWeekly &&
-              latestChatGPTState.data.weeklyRemaining < 10));
+            agLowLimit ||
+            (latestChatGPTState.hasData &&
+             ((latestChatGPTState.data.hasFiveHour &&
+               latestChatGPTState.data.fiveHourRemaining < 10) ||
+              (latestChatGPTState.data.hasWeekly &&
+               latestChatGPTState.data.weeklyRemaining < 10)));
         if (lowLimit) {
           faceScreen.setExpression(ExpressionType::Scared, false);
-        } else if (latestChatGPTState.hasData &&
-                   latestChatGPTState.data.codingActive) {
+        } else if ((latestAntigravityState.hasData &&
+                    (latestAntigravityState.data.taskProcessing ||
+                     latestAntigravityState.data.codingActive)) ||
+                   (latestChatGPTState.hasData &&
+                    latestChatGPTState.data.codingActive)) {
           faceScreen.setExpression(ExpressionType::Thinking, false);
         } else {
           faceScreen.selectDifferentExpression(false);
@@ -577,5 +657,6 @@ void loop() {
   spotifyScreen.tick(nowMs);
   clockScreen.tick(nowMs);
   chatgptScreen.tick(nowMs);
+  antigravityScreen.tick(nowMs);
   display.loop();
 }

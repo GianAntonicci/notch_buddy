@@ -42,17 +42,22 @@ O aparelho liga exibindo um rosto minimalista de alto contraste otimizado para A
 - Integra com o rosto do Buddy: alerta de preocupação quando um limite cai abaixo de 10% e expressão focada quando há sessão local ativa de programação.
 - Guia completo de instalação, HTTPS, `systemd`/`launchd` e limitações em [server/chatgpt/README.md](server/chatgpt/README.md).
 
+### 7. Gemini / Google Antigravity
+- Monitora dinamicamente os grupos de modelos e cotas oficiais da conta Google autenticada no **Antigravity CLI (`agy usage --json`)**, com seletor de grupos por toque (sem conflitar com o swipe horizontal), dois indicadores circulares `LVGL Arc` na paleta Gemini (`#4285F4` / `#24C1E0` / `#A142F4`) e contagem regressiva local a cada segundo.
+- Servidor intermediário totalmente independente em Python (`server/antigravity/`, porta padrão `8001`) com SQLite para histórico de cotas e tokens locais autorizados.
+- Guia completo de instalação, HTTPS, `systemd`/`launchd` e limitações em [server/antigravity/README.md](server/antigravity/README.md).
+
 ---
 
 ## Navegação e Rotação Automática
 
 A interface usa um `lv_tileview` 2D com controle por toque capacitivo:
 
-- **Arrastar para o lado:** alterna entre os 8 rostos animados (na linha superior) ou entre **Spotify → GitHub → Relógio → Clima → ChatGPT** (na linha de apps).
+- **Arrastar para o lado:** alterna entre os 8 rostos animados (na linha superior) ou entre **Spotify → GitHub → Relógio → Clima → ChatGPT → Antigravity** (na linha de apps).
 - **Arrastar para baixo / cima:** alterna entre a linha de **Rostos** e a linha de **Apps** a partir de qualquer tela.
 - **Rotação automática:** a cada **5 segundos** (configurável em `kAutoRotateIntervalMs` em `firmware/src/main.cpp`), o display percorre o ciclo completo:
   ```text
-  Rosto (expressão A) → Spotify → GitHub → Relógio → Clima → ChatGPT → Rosto (expressão B) → ...
+  Rosto (expressão A) → Spotify → GitHub → Relógio → Clima → ChatGPT → Antigravity → Rosto (expressão B) → ...
   ```
   Qualquer toque na tela reinicia o temporizador para não interromper a navegação manual.
 

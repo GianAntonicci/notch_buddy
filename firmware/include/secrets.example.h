@@ -20,3 +20,11 @@
 // Deixe vazio para usar o bundle de CAs embutido no ESP32 (ex.: domínio com Let's Encrypt).
 #define CHATGPT_SERVER_CA_CERT    ""
 
+// Servidor intermediário local do monitor Gemini / Google Antigravity (HTTPS)
+#define ANTIGRAVITY_SERVER_HOST       "192.168.1.100"
+#define ANTIGRAVITY_SERVER_PORT       8001
+#define ANTIGRAVITY_SERVER_TOKEN      "SEU_TOKEN_ANTIGRAVITY_LOCAL"
+#define ANTIGRAVITY_SERVER_POLL_MS    60000
+#define ANTIGRAVITY_SERVER_TIMEOUT_MS 10000
+#define ANTIGRAVITY_SERVER_CA_CERT    ""
+
