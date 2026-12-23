@@ -758,9 +758,9 @@ void loop() {
     if (display.isFacesRowActive()) {
       if (activeAppCount > 0) {
         display.setActiveTile(appTiles[0], false);
-        display.showAppsRow(true);
+        display.showAppsRow(false);
       } else if (user_config::kShowFace) {
-        faceScreen.selectDifferentExpression(true);
+        faceScreen.selectDifferentExpression(false);
       }
     } else if (activeAppCount > 0) {
       lv_obj_t* currentApp = display.getActiveTile();
@@ -772,7 +772,7 @@ void loop() {
         }
       }
       if (nextIdx >= 0 && nextIdx < activeAppCount) {
-        display.setActiveTile(appTiles[nextIdx], true);
+        display.setActiveTile(appTiles[nextIdx], false);
       } else if (user_config::kShowFace) {
         bool agLowLimit = false;
         if (latestAntigravityState.hasData) {
@@ -804,9 +804,9 @@ void loop() {
         } else {
           faceScreen.selectDifferentExpression(false);
         }
-        display.showFacesRow(true);
+        display.showFacesRow(false);
       } else {
-        display.setActiveTile(appTiles[0], true);
+        display.setActiveTile(appTiles[0], false);
       }
     }
   }

@@ -35,6 +35,9 @@ class DisplayManager {
                           uint8_t* pxMap);
   static void lvglRounderCb(lv_event_t* event);
   static void lvglTouchCb(lv_indev_t* input, lv_indev_data_t* data);
+  static void lvglGestureCb(lv_event_t* event);
+  void handleSwipe(lv_dir_t dir);
+  static void stepHorizontalTile(lv_obj_t* tileview, int delta);
 
   Arduino_DataBus* _bus = nullptr;
   Arduino_CO5300* _gfx = nullptr;
