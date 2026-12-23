@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
@@ -61,6 +62,8 @@ QueueHandle_t antigravityUpdates = nullptr;
 
 constexpr uint8_t kMaxAppTileCount = 6;
 lv_obj_t* appTiles[kMaxAppTileCount] = {};
+lv_obj_t* spotifyTile = nullptr;
+std::atomic<bool> spotifyScreenActive{false};
 uint8_t activeAppCount = 0;
 uint32_t lastAutoRotateMs = 0;
 uint32_t lastObservedTouchMs = 0;
@@ -80,6 +83,12 @@ struct SharedSpotifyState {
 
 SemaphoreHandle_t stateMutex = nullptr;
 SharedSpotifyState sharedState;
+
+void updateSpotifyActiveState() {
+  const bool active = (spotifyTile != nullptr) && !display.isFacesRowActive() &&
+                      (display.getActiveTile() == spotifyTile);
+  spotifyScreenActive.store(active, std::memory_order_relaxed);
+}
 
 String formatTimeMs(uint32_t timeMs) {
   const uint32_t totalSeconds = timeMs / 1000UL;
@@ -308,7 +317,9 @@ void networkWorkerTask(void* /*param*/) {
     }
 
     if (user_config::kShowSpotify &&
-        (!hasPolledSpotify || (nowMs - lastSpotifyPollMs >= kSpotifyPollIntervalMs))) {
+        spotifyScreenActive.load(std::memory_order_relaxed) &&
+        (!hasPolledSpotify ||
+         (nowMs - lastSpotifyPollMs >= kSpotifyPollIntervalMs))) {
       hasPolledSpotify = true;
       lastSpotifyPollMs = nowMs;
 
@@ -464,8 +475,9 @@ void setup() {
 
     activeAppCount = 0;
     if (user_config::kShowSpotify) {
-      appTiles[activeAppCount] = display.addHorizontalTile(activeAppCount);
-      if (!spotifyScreen.create(appTiles[activeAppCount])) {
+      spotifyTile = display.addHorizontalTile(activeAppCount);
+      appTiles[activeAppCount] = spotifyTile;
+      if (!spotifyScreen.create(spotifyTile)) {
         Serial.println("[UI] Falha ao criar tela do Spotify.");
       }
       ++activeAppCount;
@@ -504,6 +516,7 @@ void setup() {
     } else if (activeAppCount > 0) {
       display.showAppsRow(false);
     }
+    updateSpotifyActiveState();
     lastAutoRotateMs = millis();
   }
 
@@ -718,4 +731,5 @@ void loop() {
     antigravityScreen.tick(nowMs);
   }
   display.loop();
+  updateSpotifyActiveState();
 }
