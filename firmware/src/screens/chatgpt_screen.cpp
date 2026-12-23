@@ -147,6 +147,10 @@ lv_obj_t* createGaugeArc(lv_obj_t* parent, int32_t centerX, int32_t centerY) {
   lv_arc_set_value(arc, 0);
   lv_obj_remove_style(arc, nullptr, LV_PART_KNOB);
   lv_obj_clear_flag(arc, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_bg_color(arc, lv_color_hex(kBg), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(arc, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_style_border_width(arc, 0, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(arc, 0, LV_PART_MAIN);
   lv_obj_set_style_arc_width(arc, 10, LV_PART_MAIN);
   lv_obj_set_style_arc_width(arc, 10, LV_PART_INDICATOR);
   lv_obj_set_style_arc_color(arc, lv_color_hex(kTrackColor), LV_PART_MAIN);
