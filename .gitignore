@@ -2,6 +2,7 @@
 .DS_Store
 .env
 server/chatgpt/.env
+server/chatgpt/certs/
 server/chatgpt/data/
 server/chatgpt/.venv/
 __pycache__/
