@@ -124,6 +124,10 @@ ChatGPTStatus ChatGPTService::fetchUsage(ChatGPTUsageData& outData) {
     return ChatGPTStatus::RequestFailed;
   }
 
+  const String payload = http.getString();
+  http.end();
+  client.stop();
+
   JsonDocument filter;
   filter["plan"] = true;
   filter["online"] = true;
@@ -137,13 +141,12 @@ ChatGPTStatus ChatGPTService::fetchUsage(ChatGPTUsageData& outData) {
   filter["tokens"] = true;
 
   JsonDocument doc;
-  const DeserializationError err = deserializeJson(
-      doc, http.getStream(), DeserializationOption::Filter(filter));
-  http.end();
-  client.stop();
+  const DeserializationError err =
+      deserializeJson(doc, payload, DeserializationOption::Filter(filter));
 
   if (err) {
-    Serial.printf("[ChatGPT] Erro parse JSON (%s) em %lu ms\n", err.c_str(),
+    Serial.printf("[ChatGPT] Erro parse JSON (%s) | len=%u em %lu ms\n",
+                  err.c_str(), static_cast<unsigned>(payload.length()),
                   static_cast<unsigned long>(millis() - startMs));
     ++_consecutiveFailures;
     return ChatGPTStatus::RequestFailed;
