@@ -5,6 +5,10 @@ server/chatgpt/.env
 server/chatgpt/certs/
 server/chatgpt/data/
 server/chatgpt/.venv/
+server/antigravity/.env
+server/antigravity/certs/
+server/antigravity/data/
+server/antigravity/.venv/
 __pycache__/
 .pytest_cache/
 *.pyc
