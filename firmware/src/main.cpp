@@ -112,8 +112,10 @@ void pollBattery(uint32_t nowMs) {
   lastBatteryPollMs = nowMs;
 
   const BatteryReading reading = battery.read();
-  display.updateBatteryHud(user_config::kShowBatteryHud && reading.hasBattery,
-                           reading.percent, reading.isLow);
+  if (user_config::kShowClock) {
+    clockScreen.updateBattery(user_config::kShowBatteryHud && reading.hasBattery,
+                              reading.percent, reading.isLow);
+  }
 
   if (reading.hasBattery) {
     Serial.printf("[Battery] %u mV (%u%%)%s\n",

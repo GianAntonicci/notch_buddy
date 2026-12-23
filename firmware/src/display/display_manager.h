@@ -14,7 +14,6 @@ class DisplayManager {
   void wakeDisplay(uint8_t brightness);
   bool isDisplayAsleep() const { return _displayAsleep; }
   bool checkTouchWake();
-  void updateBatteryHud(bool visible, uint8_t percent, bool isLow);
 
   lv_obj_t* addFaceTile(uint8_t colIndex);
   void setActiveFaceTile(lv_obj_t* tile, bool animate = false);
@@ -45,9 +44,6 @@ class DisplayManager {
   lv_obj_t* _appsRowTile = nullptr;
   lv_obj_t* _facesTileview = nullptr;
   lv_obj_t* _tileview = nullptr;
-  lv_obj_t* _batteryHud = nullptr;
-  lv_obj_t* _batteryFill = nullptr;
-  lv_obj_t* _batteryLabel = nullptr;
   uint8_t* _drawBuf = nullptr;
   uint8_t* _rotBuf = nullptr;
   uint32_t _lastTouchMs = 0;

@@ -109,7 +109,7 @@ Edite `firmware/include/config.h` definindo `true` ou `false` para cada tela (`S
 - **Wi-Fi & CPU:** `WiFi.setSleep(WIFI_PS_MIN_MODEM)`, CPU em `160 MHz` e pausa cooperativa no `loop()`.
 - **AMOLED:** brilho padrão em `120/255`, *auto-dim* após 1 min sem toque (`30/255`) e apagamento do painel após 3 min sem toque, acordando ao tocar na tela e pausando o polling de rede enquanto o display está apagado.
 - **Spotify sob demanda:** a API do Spotify só é consultada enquanto a tela do Spotify está ativa.
-- **Bateria LiPo (ADC):** leitura periódica no `GPIO4` (`BAT_ADC`), indicador discreto no canto superior direito (oculto automaticamente se não houver bateria conectada) e *deep sleep* de proteção em tensão crítica (`3300 mV` por padrão).
+- **Bateria LiPo (ADC):** leitura periódica no `GPIO4` (`BAT_ADC`), indicador discreto na tela do Relógio (oculto automaticamente se não houver bateria conectada) e *deep sleep* de proteção em tensão crítica (`3300 mV` por padrão).
 
 ### 2. Configurar credenciais (`secrets.h`)
 Copie o arquivo de exemplo e preencha suas credenciais (o arquivo `secrets.h` é ignorado pelo Git):
