@@ -49,6 +49,9 @@
 #ifndef DISPLAY_BRIGHTNESS
 #define DISPLAY_BRIGHTNESS 120
 #endif
+#ifndef DISPLAY_USB_BRIGHTNESS
+#define DISPLAY_USB_BRIGHTNESS 220
+#endif
 #ifndef DISPLAY_DIM_BRIGHTNESS
 #define DISPLAY_DIM_BRIGHTNESS 30
 #endif
@@ -94,6 +97,8 @@ constexpr double kWeatherLat = WEATHER_LAT;
 constexpr double kWeatherLon = WEATHER_LON;
 constexpr uint8_t kDisplayBrightness =
     static_cast<uint8_t>(DISPLAY_BRIGHTNESS);
+constexpr uint8_t kDisplayUsbBrightness =
+    static_cast<uint8_t>(DISPLAY_USB_BRIGHTNESS);
 constexpr uint8_t kDisplayDimBrightness =
     static_cast<uint8_t>(DISPLAY_DIM_BRIGHTNESS);
 constexpr uint32_t kDisplayDimTimeoutMs =
