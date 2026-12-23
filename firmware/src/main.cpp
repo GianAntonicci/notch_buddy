@@ -521,7 +521,7 @@ void setup() {
   }
 
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);
+  WiFi.setSleep(WIFI_PS_MIN_MODEM);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
@@ -732,4 +732,5 @@ void loop() {
   }
   display.loop();
   updateSpotifyActiveState();
+  vTaskDelay(pdMS_TO_TICKS(5));
 }
