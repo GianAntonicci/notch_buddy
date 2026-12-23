@@ -30,7 +30,7 @@ void BatteryService::begin(int8_t adcPin,
                            float dividerRatio,
                            uint16_t lowSleepMv) {
   _adcPin = adcPin;
-  _dividerRatio = (dividerRatio > 0.1f) ? dividerRatio : 2.0f;
+  _dividerRatio = (dividerRatio > 0.1f) ? dividerRatio : 3.0f;
   _lowSleepMv = lowSleepMv;
   _consecutiveLowCount = 0;
 

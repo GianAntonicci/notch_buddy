@@ -39,5 +39,5 @@
 // ── Monitoramento de bateria (LiPo via ADC) ─────────────────
 // #define SHOW_BATTERY_HUD      true
 // #define BATTERY_ADC_PIN       4       // GPIO4 (BAT_ADC) na Waveshare 1.64"
-// #define BATTERY_DIVIDER_RATIO 2.0f    // Ajuste para 3.0f se o divisor for 200k/100k
+// #define BATTERY_DIVIDER_RATIO 3.0f    // Divisor 200k/100k na Waveshare 1.64" (3x)
 // #define BATTERY_LOW_SLEEP_MV  3300    // Deep sleep em tensao critica (0 = desativado)
