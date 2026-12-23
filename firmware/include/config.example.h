@@ -34,7 +34,7 @@
 // #define DISPLAY_BRIGHTNESS       120
 // #define DISPLAY_DIM_BRIGHTNESS   30
 // #define DISPLAY_DIM_TIMEOUT_MS   60000UL   // 1 min sem toque -> escurece
-// #define DISPLAY_SLEEP_TIMEOUT_MS 180000UL  // 3 min sem toque -> apaga tela
+// #define DISPLAY_SLEEP_TIMEOUT_MS 300000UL  // 5 min sem toque -> apaga tela
 
 // ── Monitoramento de bateria (LiPo via ADC) ─────────────────
 // #define SHOW_BATTERY_HUD      true
