@@ -35,7 +35,7 @@
 #endif
 
 #ifndef AUTO_ROTATE_INTERVAL_MS
-#define AUTO_ROTATE_INTERVAL_MS 5000UL
+#define AUTO_ROTATE_INTERVAL_MS 30000UL
 #endif
 #ifndef TZ_OFFSET_HOURS
 #define TZ_OFFSET_HOURS -3L
@@ -47,7 +47,28 @@
 #define WEATHER_LON -46.6333
 #endif
 #ifndef DISPLAY_BRIGHTNESS
-#define DISPLAY_BRIGHTNESS 220
+#define DISPLAY_BRIGHTNESS 120
+#endif
+#ifndef DISPLAY_DIM_BRIGHTNESS
+#define DISPLAY_DIM_BRIGHTNESS 30
+#endif
+#ifndef DISPLAY_DIM_TIMEOUT_MS
+#define DISPLAY_DIM_TIMEOUT_MS 60000UL
+#endif
+#ifndef DISPLAY_SLEEP_TIMEOUT_MS
+#define DISPLAY_SLEEP_TIMEOUT_MS 300000UL
+#endif
+#ifndef SHOW_BATTERY_HUD
+#define SHOW_BATTERY_HUD true
+#endif
+#ifndef BATTERY_ADC_PIN
+#define BATTERY_ADC_PIN 4
+#endif
+#ifndef BATTERY_DIVIDER_RATIO
+#define BATTERY_DIVIDER_RATIO 2.0f
+#endif
+#ifndef BATTERY_LOW_SLEEP_MV
+#define BATTERY_LOW_SLEEP_MV 3300
 #endif
 
 namespace user_config {
@@ -73,5 +94,16 @@ constexpr double kWeatherLat = WEATHER_LAT;
 constexpr double kWeatherLon = WEATHER_LON;
 constexpr uint8_t kDisplayBrightness =
     static_cast<uint8_t>(DISPLAY_BRIGHTNESS);
+constexpr uint8_t kDisplayDimBrightness =
+    static_cast<uint8_t>(DISPLAY_DIM_BRIGHTNESS);
+constexpr uint32_t kDisplayDimTimeoutMs =
+    static_cast<uint32_t>(DISPLAY_DIM_TIMEOUT_MS);
+constexpr uint32_t kDisplaySleepTimeoutMs =
+    static_cast<uint32_t>(DISPLAY_SLEEP_TIMEOUT_MS);
+constexpr bool kShowBatteryHud = (SHOW_BATTERY_HUD);
+constexpr int8_t kBatteryAdcPin = static_cast<int8_t>(BATTERY_ADC_PIN);
+constexpr float kBatteryDividerRatio = static_cast<float>(BATTERY_DIVIDER_RATIO);
+constexpr uint16_t kBatteryLowSleepMv =
+    static_cast<uint16_t>(BATTERY_LOW_SLEEP_MV);
 
 }  // namespace user_config

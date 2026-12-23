@@ -89,12 +89,12 @@ bool DisplayManager::begin() {
     lv_obj_set_style_border_width(obj, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(obj, 0, LV_PART_MAIN);
     lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
   };
 
   _rootTileview = lv_tileview_create(screen);
   lv_obj_set_size(_rootTileview, display_config::kWidth, display_config::kHeight);
   styleBlackContainer(_rootTileview);
-  lv_obj_set_scroll_dir(_rootTileview, LV_DIR_VER);
 
   _facesRowTile = lv_tileview_add_tile(_rootTileview, 0, 0, LV_DIR_BOTTOM);
   styleBlackContainer(_facesRowTile);
@@ -105,16 +105,17 @@ bool DisplayManager::begin() {
   _facesTileview = lv_tileview_create(_facesRowTile);
   lv_obj_set_size(_facesTileview, display_config::kWidth, display_config::kHeight);
   styleBlackContainer(_facesTileview);
-  lv_obj_set_scroll_dir(_facesTileview, LV_DIR_HOR);
-  lv_obj_add_flag(_facesTileview, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
 
   _tileview = lv_tileview_create(_appsRowTile);
   lv_obj_set_size(_tileview, display_config::kWidth, display_config::kHeight);
   styleBlackContainer(_tileview);
-  lv_obj_set_scroll_dir(_tileview, LV_DIR_HOR);
-  lv_obj_add_flag(_tileview, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
 
   lv_tileview_set_tile(_rootTileview, _facesRowTile, LV_ANIM_OFF);
+
+  if (display_config::kPinTouchInt >= 0) {
+    pinMode(display_config::kPinTouchInt, INPUT_PULLUP);
+  }
+  _lastTouchMs = millis();
 
   if (Wire.begin(display_config::kPinTouchSda, display_config::kPinTouchScl,
                  400000)) {
@@ -124,6 +125,7 @@ bool DisplayManager::begin() {
       lv_indev_set_display(touch, _disp);
       lv_indev_set_user_data(touch, this);
       lv_indev_set_read_cb(touch, lvglTouchCb);
+      lv_indev_add_event_cb(touch, lvglGestureCb, LV_EVENT_GESTURE, this);
     }
   }
 
@@ -140,6 +142,53 @@ void DisplayManager::setBrightness(uint8_t brightness) {
   }
 }
 
+void DisplayManager::sleepDisplay() {
+  if (_gfx == nullptr || _displayAsleep) {
+    return;
+  }
+  _displayAsleep = true;
+  _gfx->setBrightness(0);
+  _gfx->displayOff();
+}
+
+void DisplayManager::wakeDisplay(uint8_t brightness) {
+  if (_gfx == nullptr || !_displayAsleep) {
+    return;
+  }
+  _gfx->displayOn();
+  _gfx->setBrightness(brightness);
+  _displayAsleep = false;
+  _ignoreTouchUntilRelease = true;
+  _lastTouchMs = millis();
+  lv_obj_invalidate(lv_screen_active());
+}
+
+bool DisplayManager::checkTouchWake() {
+  if (!_displayAsleep) {
+    return false;
+  }
+  if (display_config::kPinTouchInt >= 0 &&
+      digitalRead(display_config::kPinTouchInt) == LOW) {
+    _lastTouchMs = millis();
+    return true;
+  }
+
+  constexpr uint8_t kFirstTouchRegister = 0x02;
+  Wire.beginTransmission(display_config::kTouchAddress);
+  Wire.write(kFirstTouchRegister);
+  if (Wire.endTransmission(false) != 0 ||
+      Wire.requestFrom(display_config::kTouchAddress,
+                       static_cast<uint8_t>(1)) != 1) {
+    return false;
+  }
+  const int points = Wire.read() & 0x0F;
+  if (points >= 1) {
+    _lastTouchMs = millis();
+    return true;
+  }
+  return false;
+}
+
 lv_obj_t* DisplayManager::addFaceTile(uint8_t colIndex) {
   if (_facesTileview == nullptr) {
     return nullptr;
@@ -151,13 +200,13 @@ lv_obj_t* DisplayManager::addFaceTile(uint8_t colIndex) {
   lv_obj_set_style_pad_all(tile, 0, LV_PART_MAIN);
   lv_obj_set_style_border_width(tile, 0, LV_PART_MAIN);
   lv_obj_set_scrollbar_mode(tile, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
   return tile;
 }
 
-void DisplayManager::setActiveFaceTile(lv_obj_t* tile, bool animate) {
+void DisplayManager::setActiveFaceTile(lv_obj_t* tile, bool /*animate*/) {
   if (_facesTileview != nullptr && tile != nullptr) {
-    lv_tileview_set_tile(_facesTileview, tile,
-                         animate ? LV_ANIM_ON : LV_ANIM_OFF);
+    lv_tileview_set_tile(_facesTileview, tile, LV_ANIM_OFF);
   }
 }
 
@@ -175,17 +224,15 @@ bool DisplayManager::isFacesRowActive() const {
   return lv_tileview_get_tile_active(_rootTileview) == _facesRowTile;
 }
 
-void DisplayManager::showFacesRow(bool animate) {
+void DisplayManager::showFacesRow(bool /*animate*/) {
   if (_rootTileview != nullptr && _facesRowTile != nullptr) {
-    lv_tileview_set_tile(_rootTileview, _facesRowTile,
-                         animate ? LV_ANIM_ON : LV_ANIM_OFF);
+    lv_tileview_set_tile(_rootTileview, _facesRowTile, LV_ANIM_OFF);
   }
 }
 
-void DisplayManager::showAppsRow(bool animate) {
+void DisplayManager::showAppsRow(bool /*animate*/) {
   if (_rootTileview != nullptr && _appsRowTile != nullptr) {
-    lv_tileview_set_tile(_rootTileview, _appsRowTile,
-                         animate ? LV_ANIM_ON : LV_ANIM_OFF);
+    lv_tileview_set_tile(_rootTileview, _appsRowTile, LV_ANIM_OFF);
   }
 }
 
@@ -200,13 +247,75 @@ lv_obj_t* DisplayManager::addHorizontalTile(uint8_t colIndex) {
   lv_obj_set_style_pad_all(tile, 0, LV_PART_MAIN);
   lv_obj_set_style_border_width(tile, 0, LV_PART_MAIN);
   lv_obj_set_scrollbar_mode(tile, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
   return tile;
 }
 
-void DisplayManager::setActiveTile(lv_obj_t* tile, bool animate) {
+void DisplayManager::setActiveTile(lv_obj_t* tile, bool /*animate*/) {
   if (_tileview != nullptr && tile != nullptr) {
-    lv_tileview_set_tile(_tileview, tile, animate ? LV_ANIM_ON : LV_ANIM_OFF);
+    lv_tileview_set_tile(_tileview, tile, LV_ANIM_OFF);
   }
+}
+
+void DisplayManager::stepHorizontalTile(lv_obj_t* tileview, int delta) {
+  if (tileview == nullptr) {
+    return;
+  }
+  const uint32_t count = lv_obj_get_child_count(tileview);
+  if (count <= 1) {
+    return;
+  }
+  lv_obj_t* active = lv_tileview_get_tile_active(tileview);
+  uint32_t currentIdx = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    if (lv_obj_get_child(tileview, static_cast<int32_t>(i)) == active) {
+      currentIdx = i;
+      break;
+    }
+  }
+  const uint32_t nextIdx =
+      (delta >= 0) ? ((currentIdx + 1) % count)
+                   : ((currentIdx + count - 1) % count);
+  lv_obj_t* nextTile = lv_obj_get_child(tileview, static_cast<int32_t>(nextIdx));
+  if (nextTile != nullptr) {
+    lv_tileview_set_tile(tileview, nextTile, LV_ANIM_OFF);
+  }
+}
+
+void DisplayManager::handleSwipe(lv_dir_t dir) {
+  switch (dir) {
+    case LV_DIR_LEFT:
+      stepHorizontalTile(isFacesRowActive() ? _facesTileview : _tileview, +1);
+      break;
+    case LV_DIR_RIGHT:
+      stepHorizontalTile(isFacesRowActive() ? _facesTileview : _tileview, -1);
+      break;
+    case LV_DIR_TOP:
+      if (isFacesRowActive() && _tileview != nullptr &&
+          lv_obj_get_child_count(_tileview) > 0) {
+        showAppsRow(false);
+      }
+      break;
+    case LV_DIR_BOTTOM:
+      if (!isFacesRowActive() && _facesTileview != nullptr &&
+          lv_obj_get_child_count(_facesTileview) > 0) {
+        showFacesRow(false);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+void DisplayManager::lvglGestureCb(lv_event_t* event) {
+  auto* self = static_cast<DisplayManager*>(lv_event_get_user_data(event));
+  lv_indev_t* indev = lv_indev_active();
+  if (self == nullptr || indev == nullptr || self->_displayAsleep) {
+    return;
+  }
+  const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+  lv_indev_wait_release(indev);
+  self->handleSwipe(dir);
 }
 
 lv_obj_t* DisplayManager::getActiveTile() const {
@@ -239,15 +348,24 @@ void DisplayManager::lvglTouchCb(lv_indev_t* input, lv_indev_data_t* data) {
   const int yLow = Wire.read();
   const int x = ((xHigh & 0x0F) << 8) | xLow;
   const int y = ((yHigh & 0x0F) << 8) | yLow;
+  auto* self = static_cast<DisplayManager*>(lv_indev_get_user_data(input));
+  if (self != nullptr && self->_displayAsleep) {
+    return;
+  }
   // LVGL maps the physical coordinates to the configured landscape rotation.
   if (points == 1 && (xHigh >> 6) != 1 &&
       x < display_config::kPhysicalWidth && y < display_config::kPhysicalHeight) {
+    if (self != nullptr && self->_ignoreTouchUntilRelease) {
+      self->_lastTouchMs = millis();
+      return;
+    }
     data->point = {x, y};
     data->state = LV_INDEV_STATE_PRESSED;
-    if (auto* self =
-            static_cast<DisplayManager*>(lv_indev_get_user_data(input))) {
+    if (self != nullptr) {
       self->_lastTouchMs = millis();
     }
+  } else if (self != nullptr && points == 0) {
+    self->_ignoreTouchUntilRelease = false;
   }
 }
 

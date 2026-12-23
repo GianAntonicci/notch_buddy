@@ -1,5 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <atomic>
+#include <esp_sleep.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
@@ -20,6 +22,7 @@
 #include "screens/weather_screen.h"
 #include "secrets.h"
 #include "services/antigravity_service.h"
+#include "services/battery_service.h"
 #include "services/chatgpt_service.h"
 #include "services/spotify_service.h"
 #include "services/weather_service.h"
@@ -37,6 +40,7 @@ constexpr uint32_t kGitHubInitialRetryIntervalMs = 10 * 1000;
 constexpr uint32_t kWeatherPollIntervalMs = 10 * 60 * 1000;
 constexpr uint32_t kWeatherRetryIntervalMs = 60 * 1000;
 constexpr uint32_t kWeatherInitialRetryIntervalMs = 10 * 1000;
+constexpr uint32_t kBatteryPollIntervalMs = 15 * 1000;
 constexpr double kSaoPauloLat = user_config::kWeatherLat;
 constexpr double kSaoPauloLon = user_config::kWeatherLon;
 constexpr long kGmtOffsetSec = user_config::kGmtOffsetSec;
@@ -54,6 +58,7 @@ ChatGPTScreen chatgptScreen;
 ChatGPTService chatgpt(chatgpt_config::getConfig());
 AntigravityScreen antigravityScreen;
 AntigravityService antigravity(antigravity_config::getConfig());
+BatteryService battery;
 QueueHandle_t githubUpdates = nullptr;
 QueueHandle_t weatherUpdates = nullptr;
 QueueHandle_t chatgptUpdates = nullptr;
@@ -61,9 +66,21 @@ QueueHandle_t antigravityUpdates = nullptr;
 
 constexpr uint8_t kMaxAppTileCount = 6;
 lv_obj_t* appTiles[kMaxAppTileCount] = {};
+lv_obj_t* spotifyTile = nullptr;
+std::atomic<bool> spotifyScreenActive{false};
+std::atomic<bool> displayAsleep{false};
 uint8_t activeAppCount = 0;
 uint32_t lastAutoRotateMs = 0;
 uint32_t lastObservedTouchMs = 0;
+uint32_t lastBatteryPollMs = 0;
+bool hasPolledBattery = false;
+
+enum class DisplayPowerState : uint8_t {
+  Active,
+  Dimmed,
+  Asleep,
+};
+DisplayPowerState displayPowerState = DisplayPowerState::Active;
 ChatGPTSnapshot latestChatGPTState;
 AntigravitySnapshot latestAntigravityState;
 
@@ -80,6 +97,49 @@ struct SharedSpotifyState {
 
 SemaphoreHandle_t stateMutex = nullptr;
 SharedSpotifyState sharedState;
+
+void updateSpotifyActiveState() {
+  const bool active = (spotifyTile != nullptr) && !display.isFacesRowActive() &&
+                      (display.getActiveTile() == spotifyTile);
+  spotifyScreenActive.store(active, std::memory_order_relaxed);
+}
+
+void pollBattery(uint32_t nowMs) {
+  if (hasPolledBattery && (nowMs - lastBatteryPollMs < kBatteryPollIntervalMs)) {
+    return;
+  }
+  hasPolledBattery = true;
+  lastBatteryPollMs = nowMs;
+
+  const BatteryReading reading = battery.read();
+  if (user_config::kShowClock) {
+    clockScreen.updateBattery(user_config::kShowBatteryHud && reading.hasBattery,
+                              reading.percent, reading.isLow);
+  }
+
+  if (reading.hasBattery) {
+    Serial.printf("[Battery] %u mV (%u%%)%s\n",
+                  static_cast<unsigned>(reading.voltageMv),
+                  static_cast<unsigned>(reading.percent),
+                  reading.isLow ? " [LOW]" : "");
+  }
+
+  if (battery.shouldEnterDeepSleep()) {
+    Serial.printf(
+        "[Power] Bateria critica (%u mV). Entrando em deep sleep...\n",
+        static_cast<unsigned>(reading.voltageMv));
+    Serial.flush();
+    displayAsleep.store(true, std::memory_order_relaxed);
+    display.sleepDisplay();
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    if (display_config::kPinTouchInt >= 0) {
+      esp_sleep_enable_ext0_wakeup(
+          static_cast<gpio_num_t>(display_config::kPinTouchInt), 0);
+    }
+    esp_deep_sleep_start();
+  }
+}
 
 String formatTimeMs(uint32_t timeMs) {
   const uint32_t totalSeconds = timeMs / 1000UL;
@@ -229,6 +289,11 @@ void networkWorkerTask(void* /*param*/) {
   bool ntpStarted = false;
 
   for (;;) {
+    if (displayAsleep.load(std::memory_order_relaxed)) {
+      vTaskDelay(pdMS_TO_TICKS(500));
+      continue;
+    }
+
     const uint32_t nowMs = millis();
     const bool isConnected = (WiFi.status() == WL_CONNECTED);
 
@@ -308,7 +373,9 @@ void networkWorkerTask(void* /*param*/) {
     }
 
     if (user_config::kShowSpotify &&
-        (!hasPolledSpotify || (nowMs - lastSpotifyPollMs >= kSpotifyPollIntervalMs))) {
+        spotifyScreenActive.load(std::memory_order_relaxed) &&
+        (!hasPolledSpotify ||
+         (nowMs - lastSpotifyPollMs >= kSpotifyPollIntervalMs))) {
       hasPolledSpotify = true;
       lastSpotifyPollMs = nowMs;
 
@@ -464,8 +531,9 @@ void setup() {
 
     activeAppCount = 0;
     if (user_config::kShowSpotify) {
-      appTiles[activeAppCount] = display.addHorizontalTile(activeAppCount);
-      if (!spotifyScreen.create(appTiles[activeAppCount])) {
+      spotifyTile = display.addHorizontalTile(activeAppCount);
+      appTiles[activeAppCount] = spotifyTile;
+      if (!spotifyScreen.create(spotifyTile)) {
         Serial.println("[UI] Falha ao criar tela do Spotify.");
       }
       ++activeAppCount;
@@ -504,11 +572,17 @@ void setup() {
     } else if (activeAppCount > 0) {
       display.showAppsRow(false);
     }
+    updateSpotifyActiveState();
+    lastObservedTouchMs = display.lastTouchMs();
     lastAutoRotateMs = millis();
   }
 
+  battery.begin(user_config::kBatteryAdcPin, user_config::kBatteryDividerRatio,
+                user_config::kBatteryLowSleepMv);
+  pollBattery(millis());
+
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);
+  WiFi.setSleep(WIFI_PS_MIN_MODEM);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
@@ -564,6 +638,21 @@ void setup() {
 
 void loop() {
   const uint32_t nowMs = millis();
+  pollBattery(nowMs);
+
+  if (displayPowerState == DisplayPowerState::Asleep) {
+    if (display.checkTouchWake()) {
+      display.wakeDisplay(user_config::kDisplayBrightness);
+      displayPowerState = DisplayPowerState::Active;
+      displayAsleep.store(false, std::memory_order_relaxed);
+      lastObservedTouchMs = display.lastTouchMs();
+      lastAutoRotateMs = millis();
+      Serial.println("[Power] Display acordado por toque.");
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(50));
+      return;
+    }
+  }
 
   GitHubSnapshot githubSnapshot;
   if (githubUpdates != nullptr &&
@@ -641,6 +730,26 @@ void loop() {
   if (touchMs != lastObservedTouchMs) {
     lastObservedTouchMs = touchMs;
     lastAutoRotateMs = nowMs;
+    if (displayPowerState == DisplayPowerState::Dimmed) {
+      display.setBrightness(user_config::kDisplayBrightness);
+      displayPowerState = DisplayPowerState::Active;
+    }
+  } else {
+    const uint32_t idleMs = nowMs - touchMs;
+    if (user_config::kDisplaySleepTimeoutMs > 0 &&
+        idleMs >= user_config::kDisplaySleepTimeoutMs) {
+      display.sleepDisplay();
+      displayPowerState = DisplayPowerState::Asleep;
+      displayAsleep.store(true, std::memory_order_relaxed);
+      Serial.println("[Power] Display em sleep por inatividade.");
+      return;
+    }
+    if (displayPowerState == DisplayPowerState::Active &&
+        user_config::kDisplayDimTimeoutMs > 0 &&
+        idleMs >= user_config::kDisplayDimTimeoutMs) {
+      display.setBrightness(user_config::kDisplayDimBrightness);
+      displayPowerState = DisplayPowerState::Dimmed;
+    }
   }
 
   if (kAutoRotateIntervalMs > 0 &&
@@ -649,9 +758,9 @@ void loop() {
     if (display.isFacesRowActive()) {
       if (activeAppCount > 0) {
         display.setActiveTile(appTiles[0], false);
-        display.showAppsRow(true);
+        display.showAppsRow(false);
       } else if (user_config::kShowFace) {
-        faceScreen.selectDifferentExpression(true);
+        faceScreen.selectDifferentExpression(false);
       }
     } else if (activeAppCount > 0) {
       lv_obj_t* currentApp = display.getActiveTile();
@@ -663,7 +772,7 @@ void loop() {
         }
       }
       if (nextIdx >= 0 && nextIdx < activeAppCount) {
-        display.setActiveTile(appTiles[nextIdx], true);
+        display.setActiveTile(appTiles[nextIdx], false);
       } else if (user_config::kShowFace) {
         bool agLowLimit = false;
         if (latestAntigravityState.hasData) {
@@ -695,9 +804,9 @@ void loop() {
         } else {
           faceScreen.selectDifferentExpression(false);
         }
-        display.showFacesRow(true);
+        display.showFacesRow(false);
       } else {
-        display.setActiveTile(appTiles[0], true);
+        display.setActiveTile(appTiles[0], false);
       }
     }
   }
@@ -718,4 +827,6 @@ void loop() {
     antigravityScreen.tick(nowMs);
   }
   display.loop();
+  updateSpotifyActiveState();
+  vTaskDelay(pdMS_TO_TICKS(5));
 }
