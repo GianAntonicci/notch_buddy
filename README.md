@@ -36,17 +36,23 @@ O aparelho liga exibindo um rosto minimalista de alto contraste otimizado para A
 - Consulta em tempo real via **Open-Meteo** (gratuito e sem necessidade de chave de API).
 - Exibe temperatura, descrição da condição, sensação térmica, umidade, velocidade do vento e ícones coloridos `88x88` em RGB565 (sol, noite limpa, parcialmente nublado, nublado, neblina, chuva e nuvem carregada com raio em tempestades).
 
+### 6. ChatGPT Plus / Codex
+- Monitora os limites oficiais da assinatura pessoal ChatGPT/Codex (**janela de 5 horas** e **janela semanal**) via `codex app-server` local (sem chave de API paga da OpenAI), com indicadores circulares `LVGL Arc` com cor dinâmica (verde >50%, amarelo 20–50%, vermelho <20%) e contagem regressiva local atualizada a cada segundo.
+- Exibe **tokens locais** (hoje e semana, com modal de detalhes ao tocar para ver entrada, saída e raciocínio) armazenados em SQLite pelo servidor intermediário Python (`server/chatgpt/`).
+- Integra com o rosto do Buddy: alerta de preocupação quando um limite cai abaixo de 10% e expressão focada quando há sessão local ativa de programação.
+- Guia completo de instalação, HTTPS, `systemd`/`launchd` e limitações em [server/chatgpt/README.md](server/chatgpt/README.md).
+
 ---
 
 ## Navegação e Rotação Automática
 
 A interface usa um `lv_tileview` 2D com controle por toque capacitivo:
 
-- **Arrastar para o lado:** alterna entre os 8 rostos animados (na linha superior) ou entre **Spotify → GitHub → Relógio → Clima** (na linha de apps).
+- **Arrastar para o lado:** alterna entre os 8 rostos animados (na linha superior) ou entre **Spotify → GitHub → Relógio → Clima → ChatGPT** (na linha de apps).
 - **Arrastar para baixo / cima:** alterna entre a linha de **Rostos** e a linha de **Apps** a partir de qualquer tela.
 - **Rotação automática:** a cada **5 segundos** (configurável em `kAutoRotateIntervalMs` em `firmware/src/main.cpp`), o display percorre o ciclo completo:
   ```text
-  Rosto (expressão A) → Spotify → GitHub → Relógio → Clima → Rosto (expressão B) → ...
+  Rosto (expressão A) → Spotify → GitHub → Relógio → Clima → ChatGPT → Rosto (expressão B) → ...
   ```
   Qualquer toque na tela reinicia o temporizador para não interromper a navegação manual.
 

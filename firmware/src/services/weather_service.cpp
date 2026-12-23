@@ -178,6 +178,10 @@ WeatherStatus WeatherService::fetchCurrent(WeatherData& data) {
     return WeatherStatus::RequestFailed;
   }
 
+  const String payload = http.getString();
+  http.end();
+  client.stop();
+
   JsonDocument filter;
   filter["current"]["temperature_2m"] = true;
   filter["current"]["relative_humidity_2m"] = true;
@@ -187,10 +191,8 @@ WeatherStatus WeatherService::fetchCurrent(WeatherData& data) {
   filter["current"]["wind_speed_10m"] = true;
 
   JsonDocument json;
-  const DeserializationError err = deserializeJson(
-      json, http.getStream(), DeserializationOption::Filter(filter));
-  http.end();
-  client.stop();
+  const DeserializationError err =
+      deserializeJson(json, payload, DeserializationOption::Filter(filter));
   if (err) {
     Serial.printf("[Weather] Erro no parse JSON (%s) em %lu ms\n", err.c_str(),
                   static_cast<unsigned long>(millis() - startMs));

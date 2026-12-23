@@ -6,14 +6,17 @@
 #include <freertos/task.h>
 #include <stdlib.h>
 
+#include "config/chatgpt_config.h"
 #include "config/display_config.h"
 #include "display/display_manager.h"
+#include "screens/chatgpt_screen.h"
 #include "screens/clock_screen.h"
 #include "screens/face_screen.h"
 #include "screens/github_screen.h"
 #include "screens/spotify_screen.h"
 #include "screens/weather_screen.h"
 #include "secrets.h"
+#include "services/chatgpt_service.h"
 #include "services/spotify_service.h"
 #include "services/weather_service.h"
 
@@ -43,13 +46,17 @@ GitHubService github(GITHUB_USERNAME, GITHUB_TOKEN);
 ClockScreen clockScreen;
 WeatherScreen weatherScreen;
 WeatherService weather(kSaoPauloLat, kSaoPauloLon);
+ChatGPTScreen chatgptScreen;
+ChatGPTService chatgpt(chatgpt_config::getConfig());
 QueueHandle_t githubUpdates = nullptr;
 QueueHandle_t weatherUpdates = nullptr;
+QueueHandle_t chatgptUpdates = nullptr;
 
-constexpr uint8_t kAppTileCount = 4;
+constexpr uint8_t kAppTileCount = 5;
 lv_obj_t* appTiles[kAppTileCount] = {};
 uint32_t lastAutoRotateMs = 0;
 uint32_t lastObservedTouchMs = 0;
+ChatGPTSnapshot latestChatGPTState;
 
 struct SharedSpotifyState {
   bool hasTrackUpdate = false;
@@ -198,6 +205,12 @@ void networkWorkerTask(void* /*param*/) {
   bool hasPolledWeather = false;
   uint32_t lastWeatherAttemptMs = 0;
   uint32_t weatherIntervalMs = 0;
+
+  const bool chatgptEnabled = (chatgptUpdates != nullptr);
+  ChatGPTSnapshot chatgptSnapshot;
+  bool hasPolledChatGPT = false;
+  uint32_t lastChatGPTAttemptMs = 0;
+  uint32_t chatgptIntervalMs = 0;
   bool ntpStarted = false;
 
   for (;;) {
@@ -221,6 +234,10 @@ void networkWorkerTask(void* /*param*/) {
           weatherSnapshot.status = WeatherStatus::Offline;
           xQueueOverwrite(weatherUpdates, &weatherSnapshot);
         }
+        if (chatgptEnabled && chatgptSnapshot.status != ChatGPTStatus::Offline) {
+          chatgptSnapshot.status = ChatGPTStatus::Offline;
+          xQueueOverwrite(chatgptUpdates, &chatgptSnapshot);
+        }
         lastWifiReconnectMs = nowMs;
         WiFi.reconnect();
       } else {
@@ -231,6 +248,10 @@ void networkWorkerTask(void* /*param*/) {
         if (weatherEnabled && weatherSnapshot.status != WeatherStatus::Offline) {
           weatherSnapshot.status = WeatherStatus::Offline;
           xQueueOverwrite(weatherUpdates, &weatherSnapshot);
+        }
+        if (chatgptEnabled && chatgptSnapshot.status != ChatGPTStatus::Offline) {
+          chatgptSnapshot.status = ChatGPTStatus::Offline;
+          xQueueOverwrite(chatgptUpdates, &chatgptSnapshot);
         }
         if (nowMs - lastWifiLogMs >= kWifiLogIntervalMs) {
           lastWifiLogMs = nowMs;
@@ -350,6 +371,28 @@ void networkWorkerTask(void* /*param*/) {
       xQueueOverwrite(weatherUpdates, &weatherSnapshot);
     }
 
+    if (chatgptEnabled &&
+        (!hasPolledChatGPT ||
+         (millis() - lastChatGPTAttemptMs >= chatgptIntervalMs))) {
+      hasPolledChatGPT = true;
+      const uint32_t attemptStartMs = millis();
+      ChatGPTUsageData fetched;
+      chatgptSnapshot.status = chatgpt.fetchUsage(fetched);
+      lastChatGPTAttemptMs = millis();
+      if (chatgptSnapshot.status == ChatGPTStatus::Ok ||
+          fetched.updatedAt > 0 || fetched.hasFiveHour || fetched.hasWeekly) {
+        chatgptSnapshot.data = fetched;
+        chatgptSnapshot.hasData = true;
+      }
+      chatgptIntervalMs = chatgpt.nextIntervalMs(chatgptSnapshot.status);
+      Serial.printf(
+          "[ChatGPT] Status: %s (%lu ms) | proxima tentativa em %lu s\n",
+          chatgptStatusToString(chatgptSnapshot.status),
+          static_cast<unsigned long>(lastChatGPTAttemptMs - attemptStartMs),
+          static_cast<unsigned long>(chatgptIntervalMs / 1000UL));
+      xQueueOverwrite(chatgptUpdates, &chatgptSnapshot);
+    }
+
     vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
@@ -377,6 +420,8 @@ void setup() {
     clockScreen.create(appTiles[2]);
     appTiles[3] = display.addHorizontalTile(3);
     weatherScreen.create(appTiles[3]);
+    appTiles[4] = display.addHorizontalTile(4);
+    chatgptScreen.create(appTiles[4]);
     display.showFacesRow(false);
     lastAutoRotateMs = millis();
   }
@@ -403,6 +448,15 @@ void setup() {
     weatherScreen.update({WeatherStatus::RequestFailed});
   }
 
+  if (!chatgpt.isConfigured()) {
+    chatgptScreen.update({ChatGPTStatus::NotConfigured});
+  } else {
+    chatgptUpdates = xQueueCreate(1, sizeof(ChatGPTSnapshot));
+    if (chatgptUpdates == nullptr) {
+      chatgptScreen.update({ChatGPTStatus::RequestFailed});
+    }
+  }
+
   stateMutex = xSemaphoreCreateMutex();
   xTaskCreatePinnedToCore(networkWorkerTask, "network_worker",
                           kWorkerStackBytes, nullptr, 1, nullptr, 0);
@@ -421,6 +475,13 @@ void loop() {
   if (weatherUpdates != nullptr &&
       xQueueReceive(weatherUpdates, &weatherSnapshot, 0) == pdTRUE) {
     weatherScreen.update(weatherSnapshot);
+  }
+
+  ChatGPTSnapshot chatgptSnapshot;
+  if (chatgptUpdates != nullptr &&
+      xQueueReceive(chatgptUpdates, &chatgptSnapshot, 0) == pdTRUE) {
+    latestChatGPTState = chatgptSnapshot;
+    chatgptScreen.update(chatgptSnapshot);
   }
 
   bool hasTrackUpdate = false;
@@ -493,7 +554,20 @@ void loop() {
       if (nextIdx >= 0 && nextIdx < kAppTileCount) {
         display.setActiveTile(appTiles[nextIdx], true);
       } else {
-        faceScreen.selectDifferentExpression(false);
+        const bool lowLimit =
+            latestChatGPTState.hasData &&
+            ((latestChatGPTState.data.hasFiveHour &&
+              latestChatGPTState.data.fiveHourRemaining < 10) ||
+             (latestChatGPTState.data.hasWeekly &&
+              latestChatGPTState.data.weeklyRemaining < 10));
+        if (lowLimit) {
+          faceScreen.setExpression(ExpressionType::Scared, false);
+        } else if (latestChatGPTState.hasData &&
+                   latestChatGPTState.data.codingActive) {
+          faceScreen.setExpression(ExpressionType::Thinking, false);
+        } else {
+          faceScreen.selectDifferentExpression(false);
+        }
         display.showFacesRow(true);
       }
     }
@@ -502,5 +576,6 @@ void loop() {
   faceScreen.tick(nowMs);
   spotifyScreen.tick(nowMs);
   clockScreen.tick(nowMs);
+  chatgptScreen.tick(nowMs);
   display.loop();
 }
