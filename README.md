@@ -96,7 +96,16 @@ A interface usa um `lv_tileview` 2D com controle por toque capacitivo:
 
 ## Configuração e Compilação
 
-### 1. Configurar credenciais
+### 1. Escolher quais telas ativar (`config.h`)
+Copie o modelo de configuração do usuário (opcional — se não existir, usa os padrões de `config.example.h`):
+
+```bash
+cp firmware/include/config.example.h firmware/include/config.h
+```
+
+Edite `firmware/include/config.h` definindo `true` ou `false` para cada tela (`SHOW_FACE`, `SHOW_SPOTIFY`, `SHOW_GITHUB`, `SHOW_CLOCK`, `SHOW_WEATHER`, `SHOW_CHATGPT`, `SHOW_ANTIGRAVITY`), além de `AUTO_ROTATE_INTERVAL_MS`, fuso horário, coordenadas do clima e brilho do display. Telas desativadas são puladas no swipe e na rotação automática e não fazem requisições de rede.
+
+### 2. Configurar credenciais (`secrets.h`)
 Copie o arquivo de exemplo e preencha suas credenciais (o arquivo `secrets.h` é ignorado pelo Git):
 
 ```bash
