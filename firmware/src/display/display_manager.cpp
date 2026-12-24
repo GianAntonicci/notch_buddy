@@ -143,24 +143,45 @@ void DisplayManager::setBrightness(uint8_t brightness) {
 }
 
 void DisplayManager::sleepDisplay() {
-  if (_gfx == nullptr || _displayAsleep) {
+  if (_gfx == nullptr || _bus == nullptr || _displayAsleep) {
     return;
   }
   _displayAsleep = true;
-  _gfx->setBrightness(0);
-  _gfx->displayOff();
+  _bus->beginWrite();
+  _bus->writeC8D8(CO5300_W_WDBRIGHTNESSVALNOR, 0);
+  _bus->writeCommand(CO5300_C_DISPOFF);
+  _bus->endWrite();
+  delay(CO5300_SLPIN_DELAY);
+
+  _bus->beginWrite();
+  _bus->writeCommand(CO5300_C_SLPIN);
+  _bus->endWrite();
+  delay(CO5300_SLPIN_DELAY);
 }
 
 void DisplayManager::wakeDisplay(uint8_t brightness) {
-  if (_gfx == nullptr || !_displayAsleep) {
+  if (_gfx == nullptr || _bus == nullptr || !_displayAsleep) {
     return;
   }
-  _gfx->displayOn();
-  _gfx->setBrightness(brightness);
+  // Arduino_CO5300::displayOn() envia DISPON antes de SLPOUT, o que o CO5300
+  // ignora enquanto esta em sleep. Enviamos a sequencia MIPI-DCS correta.
+  _bus->beginWrite();
+  _bus->writeCommand(CO5300_C_SLPOUT);
+  _bus->endWrite();
+  delay(CO5300_SLPOUT_DELAY);
+
+  _bus->beginWrite();
+  _bus->writeC8D8(CO5300_W_WCTRLD1, 0x20);
+  _bus->writeCommand(CO5300_C_DISPON);
+  _bus->writeC8D8(CO5300_W_WDBRIGHTNESSVALNOR, brightness);
+  _bus->endWrite();
+  delay(10);
+
   _displayAsleep = false;
   _ignoreTouchUntilRelease = true;
   _lastTouchMs = millis();
   lv_obj_invalidate(lv_screen_active());
+  lv_refr_now(_disp);
 }
 
 bool DisplayManager::checkTouchWake() {

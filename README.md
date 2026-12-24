@@ -107,7 +107,7 @@ Edite `firmware/include/config.h` definindo `true` ou `false` para cada tela (`S
 
 ### Economia de Energia (Cabo USB vs. Bateria)
 - **No cabo USB (alimentação externa):** opera sem limitações — CPU em `240 MHz`, `WiFi.setSleep(WIFI_PS_NONE)`, brilho máximo (`DISPLAY_USB_BRIGHTNESS = 220`), sem *auto-dim*, sem suspensão da tela e polling contínuo do Spotify.
-- **Na bateria (LiPo):** alterna automaticamente para CPU em `160 MHz`, `WiFi.setSleep(WIFI_PS_MIN_MODEM)`, brilho reduzido (`DISPLAY_BRIGHTNESS = 120`), *auto-dim* após 1 min sem toque (`30/255`), apagamento do painel após 5 min sem toque (acordando por toque ou ao plugar o cabo USB, e pausando o polling de rede enquanto dorme) e Spotify consultado apenas quando a tela está ativa.
+- **Na bateria (LiPo):** alterna automaticamente para CPU em `160 MHz`, `WiFi.setSleep(WIFI_PS_MIN_MODEM)`, brilho reduzido (`DISPLAY_BRIGHTNESS = 170`), *auto-dim* após 1 min sem toque (`60/255`), apagamento do painel após 5 min sem toque (acordando por toque ou ao plugar o cabo USB, e pausando o polling de rede enquanto dorme) e Spotify consultado apenas quando a tela está ativa.
 - **Bateria LiPo (ADC):** leitura periódica no `GPIO4` (`BAT_ADC`, divisor `3.0x`), indicador discreto na tela do Relógio (oculto automaticamente se não houver bateria conectada) e *deep sleep* de proteção em tensão crítica (`3300 mV` por padrão, apenas no modo bateria).
 
 ### 2. Configurar credenciais (`secrets.h`)

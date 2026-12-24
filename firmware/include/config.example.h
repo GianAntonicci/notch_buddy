@@ -31,9 +31,9 @@
 
 // ── Brilho e economia de energia (AMOLED) ───────────────────
 // Brilho na bateria, no cabo USB e reduzido (10 a 255). Timeouts em ms (0 = desativado).
-// #define DISPLAY_BRIGHTNESS       120
+// #define DISPLAY_BRIGHTNESS       170
 // #define DISPLAY_USB_BRIGHTNESS   220
-// #define DISPLAY_DIM_BRIGHTNESS   30
+// #define DISPLAY_DIM_BRIGHTNESS   60
 // #define DISPLAY_DIM_TIMEOUT_MS   60000UL   // 1 min sem toque -> escurece
 // #define DISPLAY_SLEEP_TIMEOUT_MS 300000UL  // 5 min sem toque -> apaga tela
 

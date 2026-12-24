@@ -711,6 +711,7 @@ void loop() {
       lastActivityMs = millis();
       lastAutoRotateMs = lastActivityMs;
       Serial.println("[Power] Display acordado por toque.");
+      return;
     } else {
       vTaskDelay(pdMS_TO_TICKS(50));
       return;
@@ -803,7 +804,8 @@ void loop() {
       displayPowerState = DisplayPowerState::Active;
     }
   } else if (!onExternalPower.load(std::memory_order_relaxed)) {
-    const uint32_t idleMs = nowMs - lastActivityMs;
+    const uint32_t idleMs =
+        (nowMs >= lastActivityMs) ? (nowMs - lastActivityMs) : 0;
     if (user_config::kDisplaySleepTimeoutMs > 0 &&
         idleMs >= user_config::kDisplaySleepTimeoutMs) {
       display.sleepDisplay();
