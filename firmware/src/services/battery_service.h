@@ -13,6 +13,9 @@ class BatteryService {
  public:
   void begin(int8_t adcPin, float dividerRatio, uint16_t lowSleepMv);
   BatteryReading read();
+  bool pollUsbConnected(uint32_t nowMs);
+  bool isUsbHostConnected() const { return _usbHostConnected; }
+  bool isExternalPower(const BatteryReading& reading) const;
   bool shouldEnterDeepSleep() const { return _consecutiveLowCount >= 3; }
 
  private:
@@ -22,4 +25,8 @@ class BatteryService {
   float _dividerRatio = 3.0f;
   uint16_t _lowSleepMv = 3300;
   uint8_t _consecutiveLowCount = 0;
+  uint32_t _lastSofFrame = 0;
+  uint32_t _lastSofChangedMs = 0;
+  bool _sofInitialized = false;
+  bool _usbHostConnected = false;
 };

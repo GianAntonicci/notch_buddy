@@ -2,12 +2,15 @@
 
 #include <Arduino.h>
 #include <math.h>
+#include <soc/usb_serial_jtag_struct.h>
 
 namespace {
 
 constexpr uint8_t kAdcSamples = 8;
 constexpr uint16_t kMinValidBatteryMv = 2500;
 constexpr uint16_t kMaxValidBatteryMv = 4600;
+constexpr uint16_t kChargingFloatMv = 4250;
+constexpr uint32_t kUsbSofTimeoutMs = 500;
 
 struct VoltagePoint {
   uint16_t mv;
@@ -38,6 +41,49 @@ void BatteryService::begin(int8_t adcPin,
     analogReadResolution(12);
     analogSetPinAttenuation(_adcPin, ADC_11db);
   }
+
+  _lastSofFrame = USB_SERIAL_JTAG.fram_num.sof_frame_index;
+  delay(10);
+  const uint32_t nextSof = USB_SERIAL_JTAG.fram_num.sof_frame_index;
+  const uint32_t nowMs = millis();
+  _sofInitialized = true;
+  if (nextSof != _lastSofFrame) {
+    _lastSofFrame = nextSof;
+    _lastSofChangedMs = nowMs;
+    _usbHostConnected = true;
+  } else {
+    _lastSofChangedMs = 0;
+    _usbHostConnected = false;
+  }
+}
+
+bool BatteryService::pollUsbConnected(uint32_t nowMs) {
+  const uint32_t currentSof = USB_SERIAL_JTAG.fram_num.sof_frame_index;
+  if (!_sofInitialized) {
+    _lastSofFrame = currentSof;
+    _lastSofChangedMs = nowMs;
+    _sofInitialized = true;
+    return _usbHostConnected;
+  }
+
+  if (currentSof != _lastSofFrame) {
+    _lastSofFrame = currentSof;
+    _lastSofChangedMs = nowMs;
+    _usbHostConnected = true;
+  } else if (_usbHostConnected && (nowMs - _lastSofChangedMs >= kUsbSofTimeoutMs)) {
+    _usbHostConnected = false;
+  }
+  return _usbHostConnected;
+}
+
+bool BatteryService::isExternalPower(const BatteryReading& reading) const {
+  if (_usbHostConnected) {
+    return true;
+  }
+  if (!reading.hasBattery) {
+    return true;
+  }
+  return reading.voltageMv >= kChargingFloatMv;
 }
 
 uint8_t BatteryService::voltageToPercent(uint16_t voltageMv) {
