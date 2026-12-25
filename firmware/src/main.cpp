@@ -41,6 +41,7 @@ constexpr uint32_t kWeatherPollIntervalMs = 10 * 60 * 1000;
 constexpr uint32_t kWeatherRetryIntervalMs = 60 * 1000;
 constexpr uint32_t kWeatherInitialRetryIntervalMs = 10 * 1000;
 constexpr uint32_t kBatteryPollIntervalMs = 15 * 1000;
+constexpr uint32_t kUsbCheckIntervalMs = 250;
 constexpr double kSaoPauloLat = user_config::kWeatherLat;
 constexpr double kSaoPauloLon = user_config::kWeatherLon;
 constexpr long kGmtOffsetSec = user_config::kGmtOffsetSec;
@@ -69,11 +70,16 @@ lv_obj_t* appTiles[kMaxAppTileCount] = {};
 lv_obj_t* spotifyTile = nullptr;
 std::atomic<bool> spotifyScreenActive{false};
 std::atomic<bool> displayAsleep{false};
+std::atomic<bool> onExternalPower{false};
 uint8_t activeAppCount = 0;
 uint32_t lastAutoRotateMs = 0;
 uint32_t lastObservedTouchMs = 0;
+uint32_t lastActivityMs = 0;
 uint32_t lastBatteryPollMs = 0;
+uint32_t lastUsbCheckMs = 0;
 bool hasPolledBattery = false;
+bool powerModeInitialized = false;
+BatteryReading latestBatteryReading;
 
 enum class DisplayPowerState : uint8_t {
   Active,
@@ -104,30 +110,79 @@ void updateSpotifyActiveState() {
   spotifyScreenActive.store(active, std::memory_order_relaxed);
 }
 
-void pollBattery(uint32_t nowMs) {
+void applyPowerMode(bool externalPower, uint32_t nowMs) {
+  if (powerModeInitialized &&
+      externalPower == onExternalPower.load(std::memory_order_relaxed)) {
+    return;
+  }
+
+  powerModeInitialized = true;
+  onExternalPower.store(externalPower, std::memory_order_relaxed);
+
+  if (externalPower) {
+    setCpuFrequencyMhz(240);
+    WiFi.setSleep(WIFI_PS_NONE);
+    if (displayPowerState == DisplayPowerState::Asleep) {
+      display.wakeDisplay(user_config::kDisplayUsbBrightness);
+      displayAsleep.store(false, std::memory_order_relaxed);
+      lastObservedTouchMs = display.lastTouchMs();
+      lastAutoRotateMs = nowMs;
+    } else {
+      display.setBrightness(user_config::kDisplayUsbBrightness);
+    }
+    displayPowerState = DisplayPowerState::Active;
+    lastActivityMs = nowMs;
+    Serial.println(
+        "[Power] Cabo USB detectado: modo completo (240MHz, sem sleep).");
+  } else {
+    setCpuFrequencyMhz(160);
+    WiFi.setSleep(WIFI_PS_MIN_MODEM);
+    if (displayPowerState == DisplayPowerState::Active) {
+      display.setBrightness(user_config::kDisplayBrightness);
+    }
+    lastActivityMs = nowMs;
+    Serial.println(
+        "[Power] Modo bateria ativo (160MHz, modem sleep, auto-dim/sleep).");
+  }
+}
+
+void pollPowerState(uint32_t nowMs) {
+  if (powerModeInitialized && (nowMs - lastUsbCheckMs >= kUsbCheckIntervalMs)) {
+    lastUsbCheckMs = nowMs;
+    battery.pollUsbConnected(nowMs);
+    applyPowerMode(battery.isExternalPower(latestBatteryReading), nowMs);
+  }
+
   if (hasPolledBattery && (nowMs - lastBatteryPollMs < kBatteryPollIntervalMs)) {
     return;
   }
   hasPolledBattery = true;
   lastBatteryPollMs = nowMs;
+  lastUsbCheckMs = nowMs;
 
-  const BatteryReading reading = battery.read();
+  battery.pollUsbConnected(nowMs);
+  latestBatteryReading = battery.read();
+  const bool externalPower = battery.isExternalPower(latestBatteryReading);
+  applyPowerMode(externalPower, nowMs);
+
   if (user_config::kShowClock) {
-    clockScreen.updateBattery(user_config::kShowBatteryHud && reading.hasBattery,
-                              reading.percent, reading.isLow);
+    clockScreen.updateBattery(
+        user_config::kShowBatteryHud && latestBatteryReading.hasBattery,
+        latestBatteryReading.percent, latestBatteryReading.isLow);
   }
 
-  if (reading.hasBattery) {
-    Serial.printf("[Battery] %u mV (%u%%)%s\n",
-                  static_cast<unsigned>(reading.voltageMv),
-                  static_cast<unsigned>(reading.percent),
-                  reading.isLow ? " [LOW]" : "");
+  if (latestBatteryReading.hasBattery) {
+    Serial.printf("[Battery] %u mV (%u%%) [%s]%s\n",
+                  static_cast<unsigned>(latestBatteryReading.voltageMv),
+                  static_cast<unsigned>(latestBatteryReading.percent),
+                  externalPower ? "USB" : "BAT",
+                  latestBatteryReading.isLow ? " [LOW]" : "");
   }
 
-  if (battery.shouldEnterDeepSleep()) {
+  if (!externalPower && battery.shouldEnterDeepSleep()) {
     Serial.printf(
         "[Power] Bateria critica (%u mV). Entrando em deep sleep...\n",
-        static_cast<unsigned>(reading.voltageMv));
+        static_cast<unsigned>(latestBatteryReading.voltageMv));
     Serial.flush();
     displayAsleep.store(true, std::memory_order_relaxed);
     display.sleepDisplay();
@@ -372,8 +427,10 @@ void networkWorkerTask(void* /*param*/) {
       vTaskDelay(pdMS_TO_TICKS(500));
     }
 
-    if (user_config::kShowSpotify &&
-        spotifyScreenActive.load(std::memory_order_relaxed) &&
+    const bool allowSpotifyPoll =
+        onExternalPower.load(std::memory_order_relaxed) ||
+        spotifyScreenActive.load(std::memory_order_relaxed);
+    if (user_config::kShowSpotify && allowSpotifyPoll &&
         (!hasPolledSpotify ||
          (nowMs - lastSpotifyPollMs >= kSpotifyPollIntervalMs))) {
       hasPolledSpotify = true;
@@ -574,16 +631,17 @@ void setup() {
     }
     updateSpotifyActiveState();
     lastObservedTouchMs = display.lastTouchMs();
-    lastAutoRotateMs = millis();
+    lastActivityMs = millis();
+    lastAutoRotateMs = lastActivityMs;
   }
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
 
   battery.begin(user_config::kBatteryAdcPin, user_config::kBatteryDividerRatio,
                 user_config::kBatteryLowSleepMv);
-  pollBattery(millis());
+  pollPowerState(millis());
 
-  WiFi.mode(WIFI_STA);
-  WiFi.setSleep(WIFI_PS_MIN_MODEM);
-  WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
   if (user_config::kShowSpotify) {
@@ -638,16 +696,22 @@ void setup() {
 
 void loop() {
   const uint32_t nowMs = millis();
-  pollBattery(nowMs);
+  pollPowerState(nowMs);
 
   if (displayPowerState == DisplayPowerState::Asleep) {
     if (display.checkTouchWake()) {
-      display.wakeDisplay(user_config::kDisplayBrightness);
+      const uint8_t targetBrightness =
+          onExternalPower.load(std::memory_order_relaxed)
+              ? user_config::kDisplayUsbBrightness
+              : user_config::kDisplayBrightness;
+      display.wakeDisplay(targetBrightness);
       displayPowerState = DisplayPowerState::Active;
       displayAsleep.store(false, std::memory_order_relaxed);
       lastObservedTouchMs = display.lastTouchMs();
-      lastAutoRotateMs = millis();
+      lastActivityMs = millis();
+      lastAutoRotateMs = lastActivityMs;
       Serial.println("[Power] Display acordado por toque.");
+      return;
     } else {
       vTaskDelay(pdMS_TO_TICKS(50));
       return;
@@ -729,13 +793,19 @@ void loop() {
   const uint32_t touchMs = display.lastTouchMs();
   if (touchMs != lastObservedTouchMs) {
     lastObservedTouchMs = touchMs;
+    lastActivityMs = nowMs;
     lastAutoRotateMs = nowMs;
     if (displayPowerState == DisplayPowerState::Dimmed) {
-      display.setBrightness(user_config::kDisplayBrightness);
+      const uint8_t targetBrightness =
+          onExternalPower.load(std::memory_order_relaxed)
+              ? user_config::kDisplayUsbBrightness
+              : user_config::kDisplayBrightness;
+      display.setBrightness(targetBrightness);
       displayPowerState = DisplayPowerState::Active;
     }
-  } else {
-    const uint32_t idleMs = nowMs - touchMs;
+  } else if (!onExternalPower.load(std::memory_order_relaxed)) {
+    const uint32_t idleMs =
+        (nowMs >= lastActivityMs) ? (nowMs - lastActivityMs) : 0;
     if (user_config::kDisplaySleepTimeoutMs > 0 &&
         idleMs >= user_config::kDisplaySleepTimeoutMs) {
       display.sleepDisplay();
@@ -828,5 +898,7 @@ void loop() {
   }
   display.loop();
   updateSpotifyActiveState();
-  vTaskDelay(pdMS_TO_TICKS(5));
+  if (!onExternalPower.load(std::memory_order_relaxed)) {
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
 }

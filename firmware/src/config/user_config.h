@@ -47,10 +47,13 @@
 #define WEATHER_LON -46.6333
 #endif
 #ifndef DISPLAY_BRIGHTNESS
-#define DISPLAY_BRIGHTNESS 120
+#define DISPLAY_BRIGHTNESS 170
+#endif
+#ifndef DISPLAY_USB_BRIGHTNESS
+#define DISPLAY_USB_BRIGHTNESS 220
 #endif
 #ifndef DISPLAY_DIM_BRIGHTNESS
-#define DISPLAY_DIM_BRIGHTNESS 30
+#define DISPLAY_DIM_BRIGHTNESS 60
 #endif
 #ifndef DISPLAY_DIM_TIMEOUT_MS
 #define DISPLAY_DIM_TIMEOUT_MS 60000UL
@@ -65,7 +68,7 @@
 #define BATTERY_ADC_PIN 4
 #endif
 #ifndef BATTERY_DIVIDER_RATIO
-#define BATTERY_DIVIDER_RATIO 2.0f
+#define BATTERY_DIVIDER_RATIO 3.0f
 #endif
 #ifndef BATTERY_LOW_SLEEP_MV
 #define BATTERY_LOW_SLEEP_MV 3300
@@ -94,6 +97,8 @@ constexpr double kWeatherLat = WEATHER_LAT;
 constexpr double kWeatherLon = WEATHER_LON;
 constexpr uint8_t kDisplayBrightness =
     static_cast<uint8_t>(DISPLAY_BRIGHTNESS);
+constexpr uint8_t kDisplayUsbBrightness =
+    static_cast<uint8_t>(DISPLAY_USB_BRIGHTNESS);
 constexpr uint8_t kDisplayDimBrightness =
     static_cast<uint8_t>(DISPLAY_DIM_BRIGHTNESS);
 constexpr uint32_t kDisplayDimTimeoutMs =
